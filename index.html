@@ -346,7 +346,7 @@
       <div class="p-3 rounded-xl bg-slate-800 grid grid-cols-2 gap-2">
         <div><div class="text-xs text-slate-400 mb-1">Portées</div>
           <select id="adjStaves" class="w-full bg-slate-900 rounded-lg px-2 py-2 font-bold">
-            <option value="auto">Automatique</option><option value="two">Piano (2 portées)</option><option value="one">Une seule portée</option>
+            <option value="auto">Automatique</option><option value="two">Piano (2 portées)</option><option value="one">Une seule portée</option><option value="melody">Mélodie seule (une note à la fois)</option>
           </select></div>
         <div><div class="text-xs text-slate-400 mb-1">Main gauche sous</div>
           <select id="adjSplit" class="w-full bg-slate-900 rounded-lg px-2 py-2 font-bold"></select></div>
@@ -357,13 +357,15 @@
         <button class="btn btn-dark px-2 text-xs mt-1" id="adjFirstNote">La 1re note tombe sur le 1er temps</button>
       </div>
       <div class="p-3 rounded-xl bg-slate-800">
-        <div class="flex items-center gap-2"><span class="text-xs text-slate-400 flex-1">Ignorer les notes faibles</span><span id="adjAmpL" class="text-xs font-bold"></span></div>
-        <input type="range" id="adjAmp" min="0" max="60" step="1" class="w-full">
+        <div class="flex items-center gap-2"><span class="text-xs text-slate-400 flex-1">Ignorer les notes faibles (par rapport au volume moyen)</span><span id="adjAmpL" class="text-xs font-bold"></span></div>
+        <input type="range" id="adjAmp" min="0" max="90" step="5" class="w-full">
         <div class="flex items-center gap-2 mt-1"><span class="text-xs text-slate-400 flex-1">Ignorer les notes très courtes</span><span id="adjDurL" class="text-xs font-bold"></span></div>
         <input type="range" id="adjDur" min="0" max="250" step="10" class="w-full">
       </div>
       <div class="p-3 rounded-xl bg-slate-800 space-y-2">
-        <label class="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" id="adjHarm" class="w-5 h-5"> Supprimer les harmoniques (fausses notes à l'octave)</label>
+        <label class="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" id="adjHarm" class="w-5 h-5"> Supprimer les fausses notes (harmoniques, résonances)</label>
+        <label class="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" id="adjLegato" class="w-5 h-5"> Durées : chaque note dure jusqu'à la suivante</label>
+        <label class="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" id="adjFollow" class="w-5 h-5"> Suivre mes variations de tempo</label>
         <div id="adjSensBox">
           <div class="flex items-center gap-2"><span class="text-xs text-slate-400 flex-1">Sensibilité de détection</span><span id="adjSensL" class="text-xs font-bold"></span></div>
           <input type="range" id="adjSens" min="25" max="80" step="5" class="w-full">
@@ -372,7 +374,8 @@
     </div>
     <div class="flex gap-2 flex-wrap items-center">
       <button class="btn bg-indigo-600 text-white text-base px-5 py-3" id="adjApply">Appliquer</button>
-      <span class="text-xs text-slate-400">La partition est réécrite avec ces réglages (tes notes détectées sont conservées).</span>
+      <button class="btn btn-dark px-3 py-3 hidden" id="adjWav">⬇︎ Télécharger l'enregistrement</button>
+      <span class="text-xs text-slate-400 basis-full">La partition est réécrite avec ces réglages (tes notes détectées sont conservées).</span>
     </div>
   </div>
 </div>
@@ -1883,8 +1886,57 @@ function detectKey(notes) {
   const majPc = best.minor ? (best.t + 3) % 12 : best.t;
   return { tonic: best.t, minor: best.minor, fifths: MAJ_FIFTHS[majPc] };
 }
-function removeHarmonics(ev) {
-  return ev.filter(n => !ev.some(m => m !== n && Math.abs(m.t - n.t) < 0.06 && [12, 19, 24].includes(n.p - m.p) && n.a < m.a * 0.8));
+/* Nettoyage des fausses notes typiques de la reconnaissance du piano */
+function cleanGhosts(ev) {
+  const H = [12, 19, 24, 28, 31, 36];
+  return ev.filter(n => !ev.some(m => {
+    if (m === n) return false;
+    // harmonique d'une note plus forte jouée en même temps
+    if (Math.abs(m.t - n.t) < 0.09 && H.includes(n.p - m.p) && n.a < m.a * 0.9) return true;
+    // harmonique qui apparaît pendant qu'une note grave résonne encore
+    if (m.t < n.t && m.t + m.d > n.t && H.includes(n.p - m.p) && n.a < m.a * 0.55) return true;
+    // même note « redéclenchée » par la résonance
+    if (m.p === n.p && m.t < n.t - 0.02 && m.t + m.d > n.t - 0.04 && n.a < m.a * 0.85) return true;
+    // note voisine (demi-ton) beaucoup plus faible au même instant
+    if (Math.abs(m.t - n.t) < 0.06 && Math.abs(m.p - n.p) <= 2 && n.a < m.a * 0.6) return true;
+    return false;
+  }));
+}
+/* Mélodie seule : la note la plus aiguë à chaque attaque */
+function melodyOnly(ev) {
+  const out = [];
+  ev.slice().sort((a, b) => a.t - b.t).forEach(n => {
+    const l = out[out.length - 1];
+    if (l && n.t - l.t < 0.07) { if (n.p > l.p) out[out.length - 1] = n; }
+    else out.push(n);
+  });
+  return out;
+}
+/* Suivi des temps : la grille suit les petites variations de tempo du musicien */
+function trackBeats(ev, P, off) {
+  const on = [];
+  ev.slice().sort((a, b) => a.t - b.t).forEach(e => { const l = on[on.length - 1]; if (l && e.t - l.t < 0.05) l.w += e.a; else on.push({ t: e.t, w: e.a }); });
+  const tEnd = ev.reduce((m, n) => Math.max(m, n.t + n.d), off) + P;
+  const beats = [off]; let per = P, last = off, guard = 0;
+  while (last < tEnd && guard++ < 20000) {
+    const pred = last + per; let best = null, bs = 0;
+    for (const o of on) {
+      if (o.t < pred - 0.22 * per) continue; if (o.t > pred + 0.22 * per) break;
+      const d = (o.t - pred) / per; const sc = o.w * Math.exp(-d * d / (2 * 0.09 * 0.09));
+      if (sc > bs) { bs = sc; best = o; }
+    }
+    const b = best ? pred + 0.65 * (best.t - pred) : pred;
+    per = Math.min(P * 1.18, Math.max(P * 0.82, 0.8 * per + 0.2 * (b - last)));
+    beats.push(b); last = b;
+  }
+  return beats;
+}
+function beatPos(beats, P, t) {
+  if (t <= beats[0]) return (t - beats[0]) / P;
+  let lo = 0, hi = beats.length - 1;
+  if (t >= beats[hi]) return hi + (t - beats[hi]) / P;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (beats[m] <= t) lo = m; else hi = m; }
+  return lo + (t - beats[lo]) / (beats[hi] - beats[lo]);
 }
 
 /* ---------------- notes → MusicXML ---------------- */
@@ -1896,15 +1948,21 @@ function buildTranscriptionXML(tr) {
   const beatDiv = Math.round(pq * DIV);
   // 1. événements en noires
   let ev;
-  if (tr.mode === 'beats') ev = tr.beats.filter(n => n.a >= c.minAmp).map(n => ({ p: n.p, s: n.s, e: n.e, a: n.a }));
+  if (tr.mode === 'beats') { const am = tr.beats.map(x => x.a).sort((a, b) => a - b); const thr = am[am.length >> 1] * (c.minRel || 0) / 100; ev = tr.beats.filter(n => n.a >= thr).map(n => ({ p: n.p, s: n.s, e: n.e, a: n.a })); }
   else {
-    let src = tr.events.filter(n => n.a >= c.minAmp && n.d * 1000 >= c.minDur);
-    if (c.harm) src = removeHarmonics(src);
-    const qSec = 60 / c.bpm / pq;
+    const amps = tr.events.map(n => n.a).sort((a, b) => a - b);
+    const medA = amps.length ? amps[Math.floor(amps.length / 2)] : 0.5;
+    const rel = c.minRel === undefined ? 40 : c.minRel;
+    let src = tr.events.filter(n => n.a >= medA * rel / 100 && n.d * 1000 >= c.minDur);
+    if (c.harm) src = cleanGhosts(src);
+    if (c.staves === 'melody') src = melodyOnly(src);
     const off = c.offset + (c.nudge || 0) / 1000;
     const pulseSec = 60 / c.bpm;
     if (tr.source === 'micro' && c.countIn) src = src.filter(n => n.t >= off - 0.35 * pulseSec);
-    ev = src.map(n => ({ p: n.p, s: (n.t - off) / qSec, e: (n.t + n.d - off) / qSec, a: n.a }));
+    const follow = c.follow !== false;
+    const beats = follow ? trackBeats(src, pulseSec, off) : null;
+    const pos = t => (follow ? beatPos(beats, pulseSec, t) : (t - off) / pulseSec) * pq;
+    ev = src.map(n => ({ p: n.p, s: pos(n.t), e: pos(n.t + n.d), a: n.a }));
   }
   if (!ev.length) ev = [];
   // 2. quantification
@@ -1920,6 +1978,7 @@ function buildTranscriptionXML(tr) {
   const ps = q.map(n => n.p).sort((a, b) => a - b);
   const med = ps.length ? ps[Math.floor(ps.length / 2)] : 60;
   let two = c.staves === 'two';
+  const legato = c.legato !== false;
   if (c.staves === 'auto') { const lo = q.filter(n => n.p < c.split).length, hi = q.length - lo; two = lo >= Math.max(2, q.length * 0.08) && hi >= Math.max(2, q.length * 0.08); }
   const staffOf = n => two ? (n.p >= c.split ? 1 : 2) : 1;
   const oneClefF = !two && med < 57;
@@ -1937,7 +1996,15 @@ function buildTranscriptionXML(tr) {
     const onsets = Array.from(by.keys()).sort((a, b) => a - b);
     seqs[st] = onsets.map((s, i) => {
       const grp = by.get(s); const nx = onsets[i + 1];
-      let e = Math.max(...grp.map(n => n.e)); if (nx !== undefined) e = Math.min(e, nx);
+      let e = Math.max(...grp.map(n => n.e));
+      if (nx !== undefined) {
+        // durée écrite : jusqu'à la note suivante, sauf vrai silence (plus d'un temps)
+        if (legato) e = (nx - e <= beatDiv || (e - s) >= 0.5 * (nx - s)) ? nx : Math.min(e, nx);
+        else e = Math.min(e, nx);
+      } else if (legato) {
+        const mEnd = Math.ceil((s + 1) / mdiv) * mdiv; // dernière note : jusqu'à la fin de sa mesure
+        if (e < mEnd && (e - s) >= 0.5 * (mEnd - s)) e = mEnd;
+      }
       return { s, e: Math.max(e, s + gdiv), pitches: Array.from(new Set(grp.map(n => n.p))).sort((a, b) => a - b) };
     });
   });
@@ -2134,10 +2201,10 @@ async function transcribeFile(file) {
       let tr;
       if (m.quantized) {
         const pq = pulseQuarters(m.num, m.den);
-        tr = { mode: 'beats', source: 'midi', beats: m.beats, cfg: { title: name, bpm: Math.round(m.qbpm / pq), num: m.num, den: m.den, grid: 0.25, staves: 'auto', split: 60, minAmp: 0, minDur: 0, harm: false, offset: 0, nudge: 0 } };
+        tr = { mode: 'beats', source: 'midi', beats: m.beats, cfg: { title: name, bpm: Math.round(m.qbpm / pq), num: m.num, den: m.den, grid: 0.25, staves: 'auto', split: 60, minRel: 0, minDur: 0, harm: false, legato: false, offset: 0, nudge: 0 } };
       } else {
         const est = estimateTempo(m.secs, m.num, m.den);
-        tr = { mode: 'perf', source: 'midi', events: m.secs, cfg: { title: name, bpm: est.bpm, num: m.num, den: m.den, grid: 0.25, staves: 'auto', split: 60, minAmp: 0, minDur: 0, harm: false, offset: est.offset, nudge: 0 } };
+        tr = { mode: 'perf', source: 'midi', events: m.secs, cfg: { title: name, bpm: est.bpm, num: m.num, den: m.den, grid: 0.25, staves: 'auto', split: 60, minRel: 0, minDur: 0, harm: false, legato: true, follow: true, offset: est.offset, nudge: 0 } };
       }
       BP.frames = null;
       await saveTranscription(tr, true);
@@ -2165,28 +2232,32 @@ async function transcribeSamples(data, sr, info) {
     const res = await bpInfer(x, f => workProgress(`Reconnaissance des notes… ${Math.round(f * 100)} %`, 0.05 + f * 0.85, `Durée analysée : ${Math.round(x.length / BPC.SR)} s`));
     workProgress('Écriture de la partition…', 0.95);
     BP.frames = res.frames; BP.onsets = res.onsets;
-    const sens = 0.5;
+    // son conservé (22 kHz, 16 bits) pour réanalyser ou l'exporter — 5 min max
+    const keep = x.subarray(0, Math.min(x.length, BPC.SR * 300)); const i16 = new Int16Array(keep.length);
+    for (let i = 0; i < keep.length; i++) i16[i] = Math.max(-32768, Math.min(32767, Math.round(keep[i] * 32767)));
+    info.audio = i16.buffer;
+    const sens = 0.55;
     const events = bpNotes(res.frames, res.onsets, sens, 0.3, 5);
     console.log('analyse', Math.round(performance.now() - t0), 'ms', events.length, 'notes');
     if (!events.length) { recShow('recSetup'); toast('Aucune note reconnue. Rapproche l\'iPad du piano et joue plus fort.', 5000); return; }
     let cfg;
-    if (info.cfg) cfg = Object.assign({ grid: 0.5, staves: 'auto', split: 60, minAmp: 0.05, minDur: 60, harm: true, nudge: 0, sens }, info.cfg);
+    if (info.cfg) cfg = Object.assign({ grid: 0.5, staves: 'auto', split: 60, minRel: 40, minDur: 70, harm: true, legato: true, follow: true, nudge: 0, sens }, info.cfg);
     else {
       const est = estimateTempo(events, 4, 4);
-      cfg = { bpm: est.bpm, num: 4, den: 4, offset: est.offset, grid: 0.5, staves: 'auto', split: 60, minAmp: 0.05, minDur: 60, harm: true, nudge: 0, sens };
+      cfg = { bpm: est.bpm, num: 4, den: 4, offset: est.offset, grid: 0.5, staves: 'auto', split: 60, minRel: 40, minDur: 70, harm: true, legato: true, follow: true, nudge: 0, sens };
     }
     cfg.title = info.title || 'Transcription';
-    await saveTranscription({ mode: 'perf', source: info.source, events, cfg }, true);
+    await saveTranscription({ mode: 'perf', source: info.source, events, cfg }, true, info.audio);
   } catch (e) {
     console.error(e); recShow('recSetup');
     toast('Analyse impossible : ' + (e.message || e), 5000);
   }
 }
 
-async function saveTranscription(tr, isNew) {
+async function saveTranscription(tr, isNew, audio) {
   const xml = buildTranscriptionXML(tr);
   let rec;
-  if (isNew) rec = { id: uid(), name: tr.cfg.title, file: tr.source === 'micro' ? 'enregistrement' : 'transcription', xml, added: Date.now(), settings: {}, transcription: tr };
+  if (isNew) { rec = { id: uid(), name: tr.cfg.title, file: tr.source === 'micro' ? 'enregistrement' : 'transcription', xml, added: Date.now(), settings: {}, transcription: tr }; if (audio) rec.audio = audio; BP.recId = audio ? rec.id : null; }
   else { rec = S.data; rec.xml = xml; rec.transcription = tr; rec.name = tr.cfg.title || rec.name; }
   await DB.put(rec);
   closeSheets();
@@ -2208,11 +2279,14 @@ function openAdjust() {
   const perf = tr.mode === 'perf';
   $('#adjOffsetBox').style.display = perf ? '' : 'none';
   $('#adjOffset').value = c.nudge || 0; $('#adjOffsetL').textContent = (c.nudge || 0) + ' ms';
-  $('#adjAmp').value = Math.round((c.minAmp || 0) * 100); $('#adjAmpL').textContent = Math.round((c.minAmp || 0) * 100) + ' %';
+  const rel = c.minRel === undefined ? 40 : c.minRel; $('#adjAmp').value = rel; $('#adjAmpL').textContent = rel + ' %';
+  $('#adjLegato').checked = c.legato !== false; $('#adjFollow').checked = c.follow !== false;
+  $('#adjFollow').parentElement.style.display = perf ? '' : 'none';
+  $('#adjWav').classList.toggle('hidden', !S.data.audio);
   $('#adjDur').value = c.minDur || 0; $('#adjDurL').textContent = (c.minDur || 0) + ' ms';
   $('#adjHarm').checked = !!c.harm; $('#adjHarm').parentElement.style.display = perf ? '' : 'none';
   $('#adjDur').parentElement.style.display = '';
-  $('#adjSensBox').style.display = (perf && BP.frames) ? '' : 'none';
+  $('#adjSensBox').style.display = (perf && ((BP.frames && BP.recId === S.data.id) || S.data.audio)) ? '' : 'none';
   $('#adjSens').value = Math.round((c.sens || 0.5) * 100); $('#adjSensL').textContent = Math.round((c.sens || 0.5) * 100) + ' %';
   const st = tr.stats || {};
   $('#adjStats').textContent = `${st.notes || 0} notes · ${st.measures || 0} mesures · tonalité estimée : ${st.key || '?'} · ${st.two ? '2 portées' : '1 portée'}` + (tr.source === 'midi' ? ' · fichier MIDI' : '');
@@ -2223,10 +2297,23 @@ function readAdjust() {
   c.bpm = Math.max(20, Math.min(300, +$('#adjBpm').value || c.bpm));
   Object.assign(c, meterOf($('#adjMeter').value));
   c.grid = +$('#adjGrid').value; c.staves = $('#adjStaves').value; c.split = +$('#adjSplit').value;
-  c.nudge = +$('#adjOffset').value; c.minAmp = +$('#adjAmp').value / 100; c.minDur = +$('#adjDur').value; c.harm = $('#adjHarm').checked;
+  c.nudge = +$('#adjOffset').value; c.minRel = +$('#adjAmp').value; c.minDur = +$('#adjDur').value; c.harm = $('#adjHarm').checked;
+  c.legato = $('#adjLegato').checked; c.follow = $('#adjFollow').checked;
   c.sens = +$('#adjSens').value / 100;
   return c;
 }
+$('#adjWav').onclick = () => {
+  const a16 = S.data && S.data.audio; if (!a16) return;
+  const n = a16.byteLength, sr = BPC.SR, buf = new ArrayBuffer(44 + n), d = new DataView(buf);
+  const w = (o, t) => { for (let i = 0; i < t.length; i++) d.setUint8(o + i, t.charCodeAt(i)); };
+  w(0, 'RIFF'); d.setUint32(4, 36 + n, true); w(8, 'WAVE'); w(12, 'fmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true);
+  d.setUint32(24, sr, true); d.setUint32(28, sr * 2, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); w(36, 'data'); d.setUint32(40, n, true);
+  new Uint8Array(buf, 44).set(new Uint8Array(a16));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+  a.download = (S.data.name || 'enregistrement').replace(/[^\w\- àâçéèêëîïôûùüÿœæÀÂÇÉÈÊËÎÏÔÛÙÜŸŒÆ]/g, '') + '.wav';
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  toast('Enregistrement téléchargé (dossier Téléchargements)');
+};
 $('#adjBpmMinus').onclick = () => { $('#adjBpm').value = Math.max(20, (+$('#adjBpm').value) - 1); };
 $('#adjBpmPlus').onclick = () => { $('#adjBpm').value = Math.min(300, (+$('#adjBpm').value) + 1); };
 $('#adjHalf').onclick = () => { $('#adjBpm').value = Math.round(+$('#adjBpm').value / 2); };
@@ -2250,7 +2337,20 @@ $('#adjFirstNote').onclick = () => {
 $('#adjApply').onclick = async () => {
   const tr = S.data && S.data.transcription; if (!tr) return;
   const c = readAdjust();
-  if (tr.mode === 'perf' && BP.frames && Math.abs((tr.cfg.sens || 0.5) - c.sens) > 0.001) tr.events = bpNotes(BP.frames, BP.onsets, c.sens, 0.3, 5);
+  if (tr.mode === 'perf' && Math.abs((tr.cfg.sens || 0.5) - c.sens) > 0.001) {
+    if (!(BP.frames && BP.recId === S.data.id) && S.data.audio) {
+      // réanalyse du son conservé
+      const i16 = new Int16Array(S.data.audio); const x = new Float32Array(i16.length);
+      for (let i = 0; i < i16.length; i++) x[i] = i16[i] / 32768;
+      closeSheets();
+      try {
+        workProgress('Chargement du moteur d\'analyse…', 0.03, '');
+        const res = await bpInfer(x, f => workProgress(`Nouvelle analyse… ${Math.round(f * 100)} %`, 0.05 + f * 0.9));
+        BP.frames = res.frames; BP.onsets = res.onsets; BP.recId = S.data.id;
+      } catch (e) { toast('Réanalyse impossible : ' + e.message, 4000); recShow('recSetup'); return; }
+    }
+    if (BP.frames && BP.recId === S.data.id) tr.events = bpNotes(BP.frames, BP.onsets, c.sens, 0.3, 5);
+  }
   tr.cfg = c;
   loading(true);
   try { await saveTranscription(tr, false); } finally { loading(false); }
