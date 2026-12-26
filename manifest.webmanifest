@@ -1,0 +1,84 @@
+{
+ "name": "Sightline — lecteur de partitions",
+ "short_name": "Sightline",
+ "description": "Scanner, écouter et déchiffrer des partitions.",
+ "lang": "fr",
+ "id": "./",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#0f172a",
+ "theme_color": "#0f172a",
+ "categories": [
+  "music",
+  "education"
+ ],
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  },
+  {
+   "src": "icon-maskable.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ],
+ "shortcuts": [
+  {
+   "name": "Scanner une partition",
+   "short_name": "Scanner",
+   "url": "./?action=scan",
+   "icons": [
+    {
+     "src": "icon-192.png",
+     "sizes": "192x192"
+    }
+   ]
+  },
+  {
+   "name": "Bibliothèque",
+   "url": "./?action=biblio",
+   "icons": [
+    {
+     "src": "icon-192.png",
+     "sizes": "192x192"
+    }
+   ]
+  }
+ ],
+ "share_target": {
+  "action": "partager",
+  "method": "POST",
+  "enctype": "multipart/form-data",
+  "params": {
+   "files": [
+    {
+     "name": "fichiers",
+     "accept": [
+      "image/*",
+      "application/pdf",
+      ".pdf",
+      "application/vnd.recordare.musicxml+xml",
+      "application/vnd.recordare.musicxml",
+      "application/xml",
+      "text/xml",
+      "application/octet-stream",
+      "application/zip",
+      ".musicxml",
+      ".mxl",
+      ".xml",
+      ".mscz"
+     ]
+    }
+   ]
+  }
+ }
+}

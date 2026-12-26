@@ -17,3 +17,7 @@ Lecteur de partitions pour le déchiffrage, pensé pour l'iPad (Safari, iOS 16 e
 Composants tiers : OpenSheetMusicDisplay (BSD-3), JSZip (MIT), Tailwind CSS (MIT), TensorFlow.js (Apache-2.0), modèle Basic Pitch © 2022 Spotify AB (Apache-2.0), ONNX Runtime Web (MIT), PDF.js (Apache-2.0), Tesseract.js (Apache-2.0).
 
 Scan : les fichiers `scan-1.bin` à `scan-4.bin` (à garder à côté de `index.html`) contiennent le modèle de lecture. homr model weights by the homr contributors, https://github.com/liebharc/homr, licensed under CC BY-SA 4.0 — convertis en demi-précision et compressés, sans autre modification.
+
+## Android et iPad
+
+Sur Android (Chrome) : ouvrir la page puis menu ⋮ → « Installer l'application ». Sightline apparaît alors dans le menu Partager pour les photos, PDF et fichiers MuseScore. Fichiers nécessaires à la racine : `manifest.webmanifest`, `sw.js`, `icon-*.png`.

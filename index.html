@@ -8,6 +8,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Sightline">
 <meta name="theme-color" content="#0f172a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
 <title>Sightline — lecteur de partitions</title>
 <meta name="claude:search" content="Lecteur de partitions pour iPad qui ouvre des fichiers MusicXML ou MuseScore et les joue avec une barre de lecture synchronisée. On peut ralentir le tempo, transposer de cinq demi-tons, faire jouer les accords chiffrés et voir les notes sur un clavier de piano animé. Un mode projection affiche une seule portée en grand qui défile. Comparable à un lecteur de partition façon MuseScore.">
 <!--
@@ -51,6 +54,36 @@
   #toast { transition: opacity .3s, transform .3s; }
   .tap-flash { position:absolute; width:28px; height:28px; margin:-14px 0 0 -14px; border-radius:999px; background:rgba(99,102,241,.35); pointer-events:none; animation: tf .5s ease-out forwards; }
   @keyframes tf { to { transform: scale(2.2); opacity:0; } }
+  /* ---------- téléphones (Android, iPhone) : commandes repliées ---------- */
+  .m-only { display:none !important; }
+  @media (max-width:640px), (max-height:500px) {
+    .m-only { display:inline-flex !important; }
+    .m-extra { display:none !important; }
+    body.more .m-extra { display:inline-flex !important; order:5; }
+    body.more .btn.m-extra.hidden { display:none !important; }
+    header { padding:.35rem .5rem !important; padding-top:max(.35rem, env(safe-area-inset-top)) !important; gap:.35rem !important; }
+    header .logo, #btnImport { display:none; }
+    #scoreTitle { padding-left:.35rem; }
+    footer { padding-top:.4rem !important; }
+    #kbWrap { height:92px !important; }
+    #trLabel { width:7.5rem; }
+    .m-lab { display:none; }
+    .sheet > div { max-height:94dvh; padding:.85rem; padding-bottom:max(.85rem, env(safe-area-inset-bottom)); }
+    .btn { min-height:2.5rem; }
+  }
+  @media (max-height:500px) {
+    header .btn span, footer .btn span:not(.keep) { display:none !important; }
+    body.more #kbWrap { display:none; }
+    #kbWrap { height:76px !important; }
+    footer { display:flex; align-items:center; gap:.75rem; flex-wrap:wrap; }
+    footer > div { margin:0 !important; padding:0 !important; }
+    footer > div:first-child { flex:0 1 auto; }
+    footer > div:last-child { flex:1 1 300px; }
+    footer .m-spring { display:none; }
+    body.more footer > div { flex:1 1 100%; } #kb svg { height:100%; }
+  }
+  @media (max-width:400px) { #btnMore .keep { display:none; } #btnMore, #btnCheck { padding:.5rem .7rem; } }
+  body.playing.phone-land header { display:none; }
   .safe-b { padding-bottom: max(.5rem, env(safe-area-inset-bottom)); }
 </style>
 </head>
@@ -58,7 +91,7 @@
 
 <!-- ======= EN-TÊTE ======= -->
 <header class="flex items-center gap-2 px-3 py-2 bg-slate-950 border-b border-slate-800 shrink-0" style="padding-top:max(.5rem, env(safe-area-inset-top))">
-  <div class="flex items-center gap-2 mr-1">
+  <div class="logo flex items-center gap-2 mr-1">
     <div class="w-8 h-8 rounded-lg bg-indigo-600 grid place-items-center font-black text-white">♪</div>
     <div class="font-extrabold tracking-tight hidden sm:block">Sightline</div>
   </div>
@@ -84,6 +117,7 @@
       <button class="btn bg-red-600 text-white text-base px-5 py-3" id="wRec">🎙 Transcrire mon jeu au piano</button>
       <button class="btn btn-light text-base px-5 py-3" id="wDemo">▶ Essayer l'exemple</button>
       <button class="btn btn-light text-base px-5 py-3" id="wHelp">Comment obtenir un fichier ?</button>
+      <button class="btn btn-light text-base px-5 py-3 hidden" id="wInstall">📲 Installer l'application</button>
     </div>
   </div>
   <div id="osmd"></div>
@@ -106,32 +140,33 @@
     <div class="text-xs text-slate-400 leading-tight px-1 min-w-[4.5rem]">
       <div>Mesure</div><div id="measureInfo" class="text-slate-100 font-bold text-sm">– / –</div>
     </div>
-    <div class="seg inline-flex rounded-xl overflow-hidden bg-slate-800" id="modeSeg">
+    <div class="m-extra seg inline-flex rounded-xl overflow-hidden bg-slate-800" id="modeSeg">
       <button data-mode="page" class="active">Partition</button>
       <button data-mode="proj">Projection</button>
     </div>
-    <div class="flex-1"></div>
+    <div class="m-spring flex-1"></div>
     <button class="btn btn-dark hidden" id="btnCheck" title="Vérifier le scan">🔍<span class="hidden sm:inline">Vérifier</span></button>
-    <button class="btn btn-dark hidden" id="btnAdjust" title="Ajuster la transcription">🎹<span class="hidden sm:inline">Ajuster</span></button>
-    <button class="btn btn-dark" id="btnLoop" title="Boucle">🔁<span class="hidden sm:inline">Boucle</span></button>
-    <button class="btn btn-dark" id="btnTracks" title="Pistes et voix">🎚<span class="hidden sm:inline">Pistes</span></button>
-    <button class="btn btn-dark" id="btnOptions" title="Réglages">⚙&#xFE0E;</button>
+    <button class="m-extra btn btn-dark hidden" id="btnAdjust" title="Ajuster la transcription">🎹<span class="hidden sm:inline">Ajuster</span></button>
+    <button class="m-extra btn btn-dark" id="btnLoop" title="Boucle">🔁<span class="hidden sm:inline">Boucle</span></button>
+    <button class="m-extra btn btn-dark" id="btnTracks" title="Pistes et voix">🎚<span class="hidden sm:inline">Pistes</span></button>
+    <button class="m-extra btn btn-dark" id="btnOptions" title="Réglages">⚙&#xFE0E;</button>
+    <button class="m-only btn btn-dark" id="btnMore" title="Plus de réglages" aria-expanded="false">🎛<span class="keep">Plus</span></button>
   </div>
   <div class="flex items-center gap-x-4 gap-y-2 flex-wrap pb-1">
     <div class="flex items-center gap-2 flex-1 min-w-[260px]">
-      <span class="text-xs text-slate-400 w-12">Tempo</span>
+      <span class="m-lab text-xs text-slate-400 w-12">Tempo</span>
       <button class="btn btn-dark w-9 h-9 p-0" id="spdMinus">−</button>
       <input type="range" id="speed" min="25" max="150" step="5" value="100" class="flex-1">
       <button class="btn btn-dark w-9 h-9 p-0" id="spdPlus">+</button>
       <div class="text-sm font-bold w-[6.5rem] shrink-0 whitespace-nowrap text-right" id="speedLabel">100 %</div>
     </div>
-    <div class="flex items-center gap-2">
+    <div class="m-extra flex items-center gap-2">
       <span class="text-xs text-slate-400">Transposition</span>
       <button class="btn btn-dark w-9 h-9 p-0" id="trMinus">−</button>
       <div class="text-sm font-bold w-[8.5rem] text-center leading-tight" id="trLabel">0<br><span class="text-[11px] font-normal text-slate-400">ton original</span></div>
       <button class="btn btn-dark w-9 h-9 p-0" id="trPlus">+</button>
     </div>
-    <div class="flex items-center gap-2">
+    <div class="m-extra flex items-center gap-2">
       <span class="text-xs text-slate-400">Accords</span>
       <select id="chordMode" class="bg-slate-800 rounded-lg px-2 py-2 text-sm font-semibold">
         <option value="off">Muets</option>
@@ -200,7 +235,7 @@
     </div>
     <div class="p-3 rounded-xl bg-slate-800">
       <div class="flex items-center gap-3"><span class="text-sm font-semibold flex-1">Retarder l'affichage (son en AirPlay)</span><input type="range" id="visDelay" min="0" max="2500" step="50" class="w-44"><span id="visDelayL" class="w-16 text-right text-sm"></span></div>
-      <p class="text-xs text-slate-400 mt-2">Si le son arrive en retard sur le vidéoprojecteur, augmente ce réglage jusqu'à ce que la barre de lecture et le son tombent ensemble. Sinon, laisse le son sur l'iPad (ou coupe-le) et projette seulement l'image.</p>
+      <p class="text-xs text-slate-400 mt-2">Si le son arrive en retard sur le vidéoprojecteur, augmente ce réglage jusqu'à ce que la barre de lecture et le son tombent ensemble. Sinon, laisse le son sur l'appareil (ou coupe-le) et projette seulement l'image.</p>
     </div>
     <p class="text-xs text-slate-500">Les réglages (tempo, transposition, pistes, boucle…) sont mémorisés pour chaque partition.</p>
   </div>
@@ -220,10 +255,11 @@
     <div class="flex gap-2 mt-4 flex-wrap">
       <button class="btn btn-dark" id="libDemo">Ajouter l'exemple « Au clair de la lune »</button>
       <button class="btn btn-dark" id="libBackup">Sauvegarder la bibliothèque</button>
+      <button class="btn btn-light hidden" id="libInstall">📲 Installer l'application</button>
       <button class="btn btn-dark" id="libRestore">Restaurer une sauvegarde</button>
       <input type="file" id="restoreInput" class="hidden">
     </div>
-    <p class="text-xs text-slate-500 mt-3">Les partitions restent sur cet iPad. Conseil : ajoute Sightline à l'écran d'accueil (Partager → « Sur l'écran d'accueil ») pour que Safari ne vide pas la bibliothèque, et fais une sauvegarde de temps en temps.</p>
+    <p class="text-xs text-slate-500 mt-3">Les partitions restent sur cet appareil. Conseil : ajoute Sightline à l'écran d'accueil (iPad : Partager → « Sur l'écran d'accueil » ; Android : menu ⋮ → « Installer l'application ») pour que le navigateur ne vide pas la bibliothèque, et fais une sauvegarde de temps en temps.</p>
   </div>
 </div>
 
@@ -241,7 +277,7 @@
     </div>
     <div class="p-3 rounded-xl bg-slate-800">
       <div class="font-bold mb-1">2. Tu as un PDF ou une partition papier</div>
-      <p>Bouton <b>📷 Scanner</b> : photographie la page ou choisis un PDF, puis « Lire la partition ». La lecture se fait sur l'iPad, sans envoi. Le bouton <b>🔍 Vérifier</b> liste ensuite les mesures douteuses et montre l'original.</p>
+      <p>Bouton <b>📷 Scanner</b> : photographie la page ou choisis un PDF, puis « Lire la partition ». La lecture se fait sur l'appareil, sans envoi. Sur Android, une fois l'application installée, tu peux aussi faire Partager → Sightline depuis la galerie, les fichiers ou un mail. Le bouton <b>🔍 Vérifier</b> liste ensuite les mesures douteuses et montre l'original.</p>
       <p class="text-slate-400 mt-2">Lus : notes, rythmes, silences, altérations, clés, armures, mesures, reprises, liaisons. Les paroles et les accords chiffrés (C, Am, G7…) sont repris tels quels d'un PDF exporté de MuseScore, et reconnus à l'image sur une photo : choisis la langue des paroles avant de lancer, puis relis-les. Les partitions manuscrites ne sont pas prises en charge.</p>
     </div>
     <div class="p-3 rounded-xl bg-slate-800">
@@ -333,7 +369,7 @@
     </div>
     <!-- étape 1 : réglages -->
     <div id="recSetup" class="space-y-3">
-      <p class="text-sm text-slate-300">Joue au piano près de l'iPad : Sightline écoute, reconnaît les notes et écrit la partition. Tout se passe sur l'iPad, rien n'est envoyé sur Internet.</p>
+      <p class="text-sm text-slate-300">Joue au piano près de l'appareil : Sightline écoute, reconnaît les notes et écrit la partition. Tout se passe sur l'appareil, rien n'est envoyé sur Internet.</p>
       <input id="recTitle" class="w-full bg-slate-800 rounded-xl px-3 py-2 text-base" placeholder="Titre de la partition">
       <div class="grid grid-cols-2 gap-3">
         <div class="p-3 rounded-xl bg-slate-800">
@@ -1038,12 +1074,17 @@ async function renderScore() {
   osmd.Sheet.Instruments.forEach((ins, i) => { ins.Visible = proj ? S.set.projVisible.includes(i) : true; });
   if (!osmd.Sheet.Instruments.some(i => i.Visible)) osmd.Sheet.Instruments[0].Visible = true;
   osmd.Sheet.Transpose = S.set.transpose;
-  osmd.Zoom = (proj ? S.set.zoomProj : S.set.zoomPage) / 100;
+  const small = matchMedia('(max-width:500px), (max-height:500px)').matches;
+  osmd.Zoom = (proj ? S.set.zoomProj : S.set.zoomPage) / 100 * (!proj && innerWidth < 500 ? 0.72 : 1);
   await new Promise(r => requestAnimationFrame(r));
   osmd.updateGraphic();
   osmd.render();
   osmd.cursor.show();
   const oe = $('#osmd');
+  if (proj && small) {           // téléphone : la portée et ses paroles tiennent dans la hauteur
+    const v = oe.querySelector('svg'), h = v ? v.getBoundingClientRect().height : 0, room = wrap.clientHeight;
+    if (h > room) { osmd.Zoom *= Math.max(0.45, room / h); osmd.updateGraphic(); osmd.render(); osmd.cursor.show(); }
+  }
   oe.style.marginTop = '0px';
   if (proj) {
     const svg = oe.querySelector('svg');
@@ -1691,7 +1732,9 @@ document.addEventListener('keydown', e => {
 });
 // mise en page après rotation de l'iPad
 let resizeT = null;
-window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => { if (S.osmd && !S.playing && S.set.mode === 'page') renderScore(); }, 400); });
+let lastW = innerWidth;
+// le clavier de saisie d'Android change la hauteur, pas la largeur : on ne redessine que si l'écran a tourné
+window.addEventListener('resize', () => { centerProj(); if (innerWidth === lastW) return; lastW = innerWidth; clearTimeout(resizeT); resizeT = setTimeout(async () => { if (!S.osmd) return; const was = S.playing; if (was) stop(false); await renderScore(); if (was) play(); }, 400); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && S.playing) stop(false); });
 
 /* =====================================================================
@@ -2182,7 +2225,7 @@ async function recStart() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('Le micro n\'est pas accessible ici. Ouvre Sightline depuis son adresse GitHub.', 5000); return; }
   try {
     REC.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-  } catch (e) { toast('Accès au micro refusé ou impossible ici. Autorise le micro pour Safari (Réglages → Safari → Micro).', 5500); return; }
+  } catch (e) { toast('Accès au micro refusé ou impossible ici. Autorise le micro (iPad : Réglages → Safari → Micro ; Android : icône à gauche de l\'adresse → Autorisations).', 5500); return; }
   const ctx = A.ctx;
   if (ctx.state !== 'running') await ctx.resume();
   REC.chunks = []; REC.sr = ctx.sampleRate; REC.firstTime = null; REC.active = true;
@@ -2308,7 +2351,7 @@ async function transcribeSamples(data, sr, info) {
     const sens = 0.55;
     const events = bpNotes(res.frames, res.onsets, sens, 0.3, 5);
     console.log('analyse', Math.round(performance.now() - t0), 'ms', events.length, 'notes');
-    if (!events.length) { recShow('recSetup'); toast('Aucune note reconnue. Rapproche l\'iPad du piano et joue plus fort.', 5000); return; }
+    if (!events.length) { recShow('recSetup'); toast('Aucune note reconnue. Rapproche l\'appareil du piano et joue plus fort.', 5000); return; }
     let cfg;
     if (info.cfg) cfg = Object.assign({ grid: 0.5, staves: 'auto', split: 60, minRel: 40, minDur: 70, harm: true, legato: true, follow: true, nudge: 0, sens }, info.cfg);
     else {
@@ -2645,6 +2688,64 @@ $('#chkApply').onclick = async () => { const s = S.data.scan; s.bpm = Math.max(3
   s.systems.forEach(q => q.units.forEach(u => { if (u.lyr) u.lyr = u.lyr.filter(l => l.length); })); loading(true); try { await saveScan(s, false); } catch (e) { toast(e.message, 4000); } finally { loading(false); } };
 $('#chkExport').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([S.data.xml], { type: 'application/vnd.recordare.musicxml+xml' })); a.download = S.data.name.replace(/[^\p{L}\d ._-]+/gu, '') + '.musicxml'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); };
 
+/* =====================================================================
+   ANDROID : installation, partage vers Sightline, touche Retour, hors connexion
+   ===================================================================== */
+const IS_ANDROID = /Android/i.test(navigator.userAgent);
+$('#btnMore').onclick = () => { const on = document.body.classList.toggle('more'); $('#btnMore').classList.toggle('btn-on', on); $('#btnMore').setAttribute('aria-expanded', on); fitScore(); };
+function centerProj() { if (!S.osmd || S.set.mode !== 'proj') return; const oe = $('#osmd'), v = oe.querySelector('svg'); if (v) oe.style.marginTop = Math.max(0, ($('#scoreWrap').clientHeight - v.getBoundingClientRect().height) / 2) + 'px'; }
+function fitScore() { requestAnimationFrame(centerProj); requestAnimationFrame(() => { if (S.osmd && !S.playing && S.steps.length) moveCursor(S.curIdx, false); }); }
+
+// écran allumé pendant la lecture ; en paysage sur téléphone, l'en-tête s'efface
+let playLock = null, wasPlaying = false;
+const landPhone = matchMedia('(max-height:500px)');
+setInterval(async () => {
+  const on = !!S.playing; document.body.classList.toggle('phone-land', landPhone.matches);
+  if (on === wasPlaying) return; wasPlaying = on; document.body.classList.toggle('playing', on); requestAnimationFrame(centerProj);
+  try { if (on && navigator.wakeLock) { const l = await navigator.wakeLock.request('screen'); if (wasPlaying) playLock = l; else l.release(); } else if (playLock) { playLock.release(); playLock = null; } } catch (e) {}
+}, 250);
+
+// touche (ou geste) Retour d'Android : ferme le panneau ouvert au lieu de quitter l'appli
+if (IS_ANDROID) {
+  let depth = false, skip = false; const anyOpen = () => $$('.sheet').some ? $$('.sheet').some(s => s.classList.contains('open')) : [...$$('.sheet')].some(s => s.classList.contains('open'));
+  const sync = () => { const o = anyOpen(); if (o && !depth) { depth = true; history.pushState({ sheet: 1 }, ''); } else if (!o && depth) { depth = false; skip = true; history.back(); } };
+  let tm = null; const mo = new MutationObserver(() => { clearTimeout(tm); tm = setTimeout(sync, 60); });
+  $$('.sheet').forEach(s => mo.observe(s, { attributes: true, attributeFilter: ['class'] }));
+  window.addEventListener('popstate', () => {
+    if (skip) { skip = false; return; } if (!anyOpen()) return; depth = false;
+    if ($('#sheetAsk').classList.contains('open')) $('#askNo').click();
+    else if ($('#sheetScan').classList.contains('open')) $('#scanClose').click();
+    else closeSheets();
+    clearTimeout(tm); tm = setTimeout(sync, 120);
+  });
+}
+
+// installation sur l'écran d'accueil
+let installEvt = null; const instBtns = [$('#wInstall'), $('#libInstall')];
+const isApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; instBtns.forEach(b => b.classList.remove('hidden')); });
+window.addEventListener('appinstalled', () => { installEvt = null; instBtns.forEach(b => b.classList.add('hidden')); toast('Sightline est installé sur l\'écran d\'accueil.', 4000); });
+instBtns.forEach(b => b.onclick = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; instBtns.forEach(q => q.classList.add('hidden')); });
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+// hors connexion + réception des fichiers partagés
+if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === '127.0.0.1') navigator.serviceWorker.register('sw.js').catch(e => console.warn(e));
+async function startAction() {
+  const q = new URLSearchParams(location.search); if (![...q.keys()].some(k => k === 'partage' || k === 'action')) return;
+  history.replaceState(null, '', location.pathname);
+  if (q.get('action') === 'scan') { openScan(); return; }
+  if (q.get('action') === 'biblio') { $('#btnLibrary').click(); return; }
+  if (!q.has('partage')) return;
+  try {
+    const c = await caches.open('sightline-partage'), files = [];
+    for (const k of await c.keys()) { const r = await c.match(k), b = await r.blob(); files.push(new File([b], decodeURIComponent(r.headers.get('x-nom') || 'partage'), { type: b.type })); await c.delete(k); }
+    if (!files.length) { toast('Aucun fichier reçu.', 3000); return; }
+    const img = files.filter(f => /^image\/|\/pdf$/.test(f.type) || /\.(pdf|jpe?g|png|heic|webp)$/i.test(f.name)), other = files.filter(f => !img.includes(f));
+    for (const f of other) await importFile(f);
+    if (img.length) { openScan(); await scanAdd(img); }
+  } catch (e) { console.error(e); toast('Le fichier partagé n\'a pas pu être ouvert.', 4000); }
+}
+
 /* ---------------- démarrage ---------------- */
 (async function boot() {
   const g = lsGet('sightline.global', {}); GLOBAL_KEYS.forEach(k => { if (g[k] !== undefined) S.set[k] = g[k]; });
@@ -2654,6 +2755,7 @@ $('#chkExport').onclick = () => { const a = document.createElement('a'); a.href 
     const last = lsGet('sightline.last', null);
     if (last) { const r = await DB.get(last); if (r) await openScore(r); }
   } catch (e) { console.error(e); }
+  startAction();
 })();
 </script>
 <!-- Moteur de scan : exécuté dans un Web Worker -->
