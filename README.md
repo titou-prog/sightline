@@ -3,6 +3,7 @@
 Lecteur de partitions pour le déchiffrage, pensé pour l'iPad (Safari, iOS 16 et plus).
 
 - Ouvre les fichiers MusicXML (`.musicxml`, `.xml`, `.mxl`) et MuseScore (`.mscz`)
+- Scan de partitions imprimées (photo, image, PDF) : la page devient une partition jouable, lecture faite sur l'appareil. Accords chiffrés et paroles repris des PDF contenant du texte
 - Lecture avec barre de lecture synchronisée, tempo de 25 % à 150 %
 - Transposition de −5 à +5 demi-tons (notes, accords et son)
 - Clavier de piano animé avec le nom des notes
@@ -13,4 +14,6 @@ Lecteur de partitions pour le déchiffrage, pensé pour l'iPad (Safari, iOS 16 e
 
 © Tristan Zanchi — Tous droits réservés.
 
-Composants tiers : OpenSheetMusicDisplay (BSD-3), JSZip (MIT), Tailwind CSS (MIT), TensorFlow.js (Apache-2.0), modèle Basic Pitch © 2022 Spotify AB (Apache-2.0).
+Composants tiers : OpenSheetMusicDisplay (BSD-3), JSZip (MIT), Tailwind CSS (MIT), TensorFlow.js (Apache-2.0), modèle Basic Pitch © 2022 Spotify AB (Apache-2.0), ONNX Runtime Web (MIT), PDF.js (Apache-2.0).
+
+Scan : les fichiers `scan-1.bin` à `scan-4.bin` (à garder à côté de `index.html`) contiennent le modèle de lecture. homr model weights by the homr contributors, https://github.com/liebharc/homr, licensed under CC BY-SA 4.0 — convertis en demi-précision et compressés, sans autre modification.
