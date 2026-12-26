@@ -279,7 +279,7 @@
         <div class="flex flex-wrap gap-x-5 gap-y-3 text-sm">
           <label class="flex items-center gap-2">Portées
             <select id="scanMode" class="bg-slate-800 rounded-lg px-2 py-2 font-semibold">
-              <option value="auto">Détection automatique</option><option value="solo">Mélodie (portées seules)</option><option value="piano">Piano (par deux)</option><option value="chantpiano">Chant + piano (par trois)</option>
+              <option value="auto">Détection automatique</option><option value="solo">Mélodie (une seule voix)</option><option value="piano">Piano (par deux)</option><option value="chantpiano">Chant + piano (par trois)</option>
             </select></label>
           <label class="flex items-center gap-2">Noire à <input type="number" id="scanBpm" min="30" max="240" value="90" class="bg-slate-800 rounded-lg px-2 py-2 w-20 font-semibold"></label>
         </div>
@@ -309,6 +309,8 @@
       <label class="flex items-center gap-2">Noire à <input type="number" id="chkBpm" min="30" max="240" class="bg-slate-800 rounded-lg px-2 py-2 w-20 font-semibold"></label>
       <label class="flex items-center gap-2">Mesure
         <select id="chkTime" class="bg-slate-800 rounded-lg px-2 py-2 font-semibold"><option value="">Lue sur la partition</option><option>2/4</option><option>3/4</option><option>4/4</option><option>5/4</option><option>6/4</option><option>2/2</option><option>3/8</option><option>5/8</option><option>6/8</option><option>7/8</option><option>9/8</option><option>12/8</option></select></label>
+      <label class="flex items-center gap-2">Voix
+        <select id="chkVoice" class="bg-slate-800 rounded-lg px-2 py-2 font-semibold"><option value="">Automatique</option><option value="solo">Une seule voix</option></select></label>
       <button class="btn bg-indigo-600 text-white" id="chkApply">Appliquer</button>
       <button class="btn btn-dark" id="chkExport">Exporter en MusicXML</button>
     </div>
@@ -2533,7 +2535,7 @@ $('#scanGo').onclick = async () => {
     if (!P.some(p => p.lines.length)) throw new Error('PORTEES');
     const base = new URL('.', location.href).href;
     const r = await call({ cmd: 'read', cfg: { ortUrl: SCAN_CFG.ortUrl, base, model: SCAN_CFG.model } });
-    const scan = { systems: r.systems, bpm, time: '', pages: keep, title };
+    const scan = { systems: r.systems, bpm, time: '', voice: mode === 'solo' ? 'solo' : '', pages: keep, title };
     await saveScan(scan, true);
     SC.pages = []; $('#scanTitle').value = ''; $('#scanBpm').value = 90;
   } catch (e) {
@@ -2546,7 +2548,7 @@ async function askInfo(msg) { $('#askNo').style.display = 'none'; try { await as
 
 function scanBuild(scan) {
   const f = scan.time ? scan.time.split('/').map(Number) : null;
-  return omrMain().build(scan.systems, { title: scan.title, bpm: scan.bpm, time: f, lyrics: scan.systems.some(q => q.units.some(u => u.lyr)) });
+  return omrMain().build(scan.systems, { title: scan.title, bpm: scan.bpm, time: f, voice: scan.voice || '', lyrics: scan.systems.some(q => q.units.some(u => u.lyr)) });
 }
 async function saveScan(scan, isNew) {
   const b = scanBuild(scan); scan.doubts = b.doubts; scan.measures = b.measures; let rec;
@@ -2557,14 +2559,14 @@ async function saveScan(scan, isNew) {
 }
 function openCheck() {
   const s = S.data && S.data.scan; if (!s) return; stop(false);
-  $('#chkBpm').value = s.bpm; $('#chkTime').value = s.time || '';
+  $('#chkBpm').value = s.bpm; $('#chkTime').value = s.time || ''; $('#chkVoice').value = s.voice || '';
   $('#chkDoubts').innerHTML = s.doubts.length ? `<p class="mb-2">Le rythme ne tombe pas juste dans ces mesures. Touche un numéro pour y aller :</p><div class="flex flex-wrap gap-2">${s.doubts.map(n => `<button class="btn btn-dark" data-m="${n}">${n}</button>`).join('')}</div>` : '<p>Toutes les mesures ont une durée juste. Une hauteur de note peut quand même être fausse : écoute en suivant l\'original.</p>';
   $('#chkDoubts').querySelectorAll('[data-m]').forEach(b => b.onclick = () => { const n = +b.dataset.m, i = S.steps.findIndex(q => q.m === n - 1); $('#sheetCheck').classList.remove('open'); if (i >= 0) seek(i); });
   $('#chkPages').innerHTML = (s.pages || []).map((p, i) => `<img src="${p}" alt="Page originale ${i + 1}" class="w-full rounded-lg bg-white">`).join('');
   openSheet('#sheetCheck');
 }
 $('#btnCheck').onclick = openCheck;
-$('#chkApply').onclick = async () => { const s = S.data.scan; s.bpm = Math.max(30, Math.min(240, +$('#chkBpm').value || 90)); s.time = $('#chkTime').value; loading(true); try { await saveScan(s, false); } catch (e) { toast(e.message, 4000); } finally { loading(false); } };
+$('#chkApply').onclick = async () => { const s = S.data.scan; s.bpm = Math.max(30, Math.min(240, +$('#chkBpm').value || 90)); s.time = $('#chkTime').value; s.voice = $('#chkVoice').value; loading(true); try { await saveScan(s, false); } catch (e) { toast(e.message, 4000); } finally { loading(false); } };
 $('#chkExport').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([S.data.xml], { type: 'application/vnd.recordare.musicxml+xml' })); a.download = S.data.name.replace(/[^\p{L}\d ._-]+/gu, '') + '.musicxml'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); };
 
 /* ---------------- démarrage ---------------- */
@@ -2609,6 +2611,8 @@ function omrFlatten(g, w, h) {
     bg[by * nx + bx] = v;
   }
   const med = Array.from(bg).sort((a, b) => a - b)[bg.length >> 1];
+  // blocs bien plus sombres que le papier (table, fond) : hors de la page
+  const off = Uint8Array.from(bg, v => v < med * 0.42 ? 1 : 0);
   for (let i = 0; i < bg.length; i++) bg[i] = Math.max(bg[i], med * 0.4, 30);
   const sm = new Float32Array(bg.length);
   for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
@@ -2622,7 +2626,7 @@ function omrFlatten(g, w, h) {
     for (let x = 0; x < w; x++) {
       const fx = Math.max(0, Math.min(nx - 1, x / c - 0.5)), x0 = fx | 0, x1 = Math.min(nx - 1, x0 + 1), tx = fx - x0;
       const b = (sm[y0 * nx + x0] * (1 - tx) + sm[y0 * nx + x1] * tx) * (1 - ty) + (sm[y1 * nx + x0] * (1 - tx) + sm[y1 * nx + x1] * tx) * ty;
-      const v = Math.min(255, g[y * w + x] / b * 255) | 0; out[y * w + x] = v; hist[v]++;
+      const v = off[Math.min(ny - 1, (y / c) | 0) * nx + Math.min(nx - 1, (x / c) | 0)] ? 255 : Math.min(255, g[y * w + x] / b * 255) | 0; out[y * w + x] = v; hist[v]++;
     }
   }
   // l'encre la plus noire → ~0, le papier → 255
@@ -2767,23 +2771,32 @@ function omrStaves(g, w, h, thr) {
     const y = x => x < P[0].x ? P[0].y + (x - P[0].x) * sl : x > P[P.length - 1].x ? P[P.length - 1].y + (x - P[P.length - 1].x) * sr : yAt(P, x);
     // bords exacts : tant que 4 lignes sur 5 existent
     const lines = x => { let n = 0; const yc = y(x), r = Math.max(1, Math.round(lt / 2 + 1)); for (let q = -2; q <= 2; q++) { const Y = Math.round(yc + q * Smed); for (let d = -r; d <= r; d++) if (Y + d >= 0 && Y + d < h && g[(Y + d) * w + x] < thr) { n++; break; } } return n; };
+    // entre les lignes il doit y avoir du papier (sinon : bord de page, table)
+    const solid = x => { const yc = y(x); let n = 0; for (let q = -1.5; q <= 1.5; q++) { const Y = Math.round(yc + q * Smed); if (Y >= 0 && Y < h && g[Y * w + x] < thr) n++; } return n >= 3; };
+    const okc = x => lines(x) >= 4 && !solid(x);
+    let good = 0, seen = 0; for (let x = Math.round(P[0].x); x < P[P.length - 1].x; x += 3) { seen++; if (okc(x)) good++; }
     let xa = Math.round(P[0].x), xb = Math.round(P[P.length - 1].x), miss = 0;
-    for (let x = xa; x >= 0; x--) { if (lines(x) >= 4) { xa = x; miss = 0; } else if (++miss > sp * 1.5) break; }
-    miss = 0; for (let x = xb; x < w; x++) { if (lines(x) >= 4) { xb = x; miss = 0; } else if (++miss > sp * 1.5) break; }
-    return { S: Smed, y, x0: xa, x1: xb, n: c.p.length };
-  }).filter(s => s.x1 - s.x0 > 12 * sp);
+    for (let x = xa; x >= 0; x--) { if (okc(x)) { xa = x; miss = 0; } else if (++miss > sp * 1.5) break; }
+    miss = 0; for (let x = xb; x < w; x++) { if (okc(x)) { xb = x; miss = 0; } else if (++miss > sp * 1.5) break; }
+    return { S: Smed, y, x0: xa, x1: xb, n: c.p.length, q: good / Math.max(1, seen) };
+  }).filter(s => s.x1 - s.x0 > 12 * sp && s.q > 0.45);
   staves.sort((a, b) => a.y((a.x0 + a.x1) / 2) - b.y((b.x0 + b.x1) / 2));
   return { staves, sp, lt };
 }
 // deux portées voisines reliées par des traits verticaux ?
 function omrLink(g, w, h, thr, A, B, lt) {
-  const x0 = Math.max(2, Math.min(A.x0, B.x0) - Math.round(A.S * 0.6)), x1 = Math.min(w - 3, Math.max(A.x1, B.x1) + 3);
+  const x0 = Math.max(2, Math.min(A.x0, B.x0) - Math.round(A.S * 0.6)), x1 = Math.min(w - 3, Math.min(A.x1, B.x1) + Math.round(A.S * 0.6));
   const hits = [];
   for (let x = x0; x <= x1; x++) {
     const ya = Math.round(A.y(x) + 2 * A.S), yb = Math.round(B.y(x) - 2 * B.S); if (yb - ya < A.S) continue;
     let ok = 0; const need = (yb - ya) * 0.93, maxMiss = yb - ya - need; let miss = 0;
     for (let y = ya; y < yb; y++) { const i = y * w + x; if (g[i] < thr || g[i - 1] < thr || g[i + 1] < thr) ok++; else if (++miss > maxMiss) break; }
-    if (ok >= need) hits.push(x);
+    if (ok < need) continue;
+    const dark = (y0, y1) => { let n = 0, t = 0; for (let y = Math.max(0, y0); y < Math.min(h, y1); y++) { t++; const i = y * w + x; if (g[i] < thr || g[i - 1] < thr || g[i + 1] < thr) n++; } return t ? n / t : 1; };
+    const ta = Math.round(A.y(x) - 2 * A.S), bb = Math.round(B.y(x) + 2 * B.S);
+    // un bord de page ou une pliure continue au-delà des deux portées ; une barre de mesure, non
+    if (dark(ta - Math.round(3 * A.S), ta - Math.round(0.6 * A.S)) > 0.9 && dark(bb + Math.round(0.6 * B.S), bb + Math.round(3 * B.S)) > 0.9) continue;
+    hits.push(x);
   }
   const cl = []; hits.forEach(x => { const l = cl[cl.length - 1]; if (l && x - l[1] <= A.S * 0.8) l[1] = x; else cl.push([x, x]); });
   const left = cl.some(c => c[0] < Math.max(A.x0, B.x0) + A.S * 1.2);
@@ -2800,10 +2813,15 @@ function omrLayout(g, w, h, thr, det, mode) {
     return systems.map(ix => mode === 'piano' ? [ix] : ix.length === 3 ? [[ix[0]], [ix[1], ix[2]]] : ix.length === 2 ? [ix] : [ix]);
   }
   if (mode === 'solo') return st.map((_, i) => [[i]]);
-  for (let i = 0; i < links.length; i++) { if (links[i].left || links[i].inner >= 1) cur.push(i + 1); else { systems.push(cur); cur = [i + 1]; } }
+  // portées d'un même système : toujours reliées à gauche ; à défaut (trait effacé), au moins deux barres communes
+  links.forEach(l => { l.ok = l.left || l.inner >= 2; });
+  for (let i = 0; i < links.length; i++) { if (links[i].ok) cur.push(i + 1); else { systems.push(cur); cur = [i + 1]; } }
   systems.push(cur);
   // piano = deux portées consécutives dont les barres de mesure se rejoignent
-  const conn = i => links[i] && links[i].inner >= 1;
+  const conn = i => links[i] && links[i].ok && links[i].inner >= 1;
+  // une mélodie : si presque toutes les lignes sont seules, une liaison isolée est une erreur
+  const alone = systems.filter(q => q.length === 1).length;
+  if (alone >= 3 && alone >= 0.7 * systems.length) systems = systems.flatMap(q => q.map(k => [k]));
   return systems.map(ix => {
     const units = []; let k = 0;
     while (k < ix.length) {
@@ -3008,8 +3026,36 @@ function omrHarmony(txt) {
   return `<harmony><root><root-step>${m[1]}</root-step>${m[2] ? `<root-alter>${al[m[2]]}</root-alter>` : ''}</root><kind text="${oEsc(q)}">${K[1]}</kind>${m[4] ? `<bass><bass-step>${m[4]}</bass-step>${m[5] ? `<bass-alter>${al[m[5]]}</bass-alter>` : ''}</bass>` : ''}</harmony>`;
 }
 
+/* une seule voix : chaque groupe devient une note (ou un accord) d'une seule durée, à la suite du précédent */
+const omrPoly = m => m.groups.some(g => !g.grace && g.n.some(n => n.rest !== g.n[0].rest || (n.d !== g.n[0].d)));
+function omrMono(m) {
+  m.groups.forEach(g => {
+    const notes = g.n.filter(n => !n.rest); if (notes.length) g.n = notes;
+    const lo = g.n.reduce((a, b) => b.d < a.d ? b : a);
+    g.n.forEach(n => { n.v2 = 0; if (n.d !== lo.d) ['d', 'base', 'p', 'dots', 'full', 'multi'].forEach(k => { n[k] = lo[k]; }); });
+    if (g.n[0].rest) g.n.length = 1;
+  });
+}
+/* piano lu à tort (deux lignes d'une mélodie réunies) → une portée puis l'autre */
+function omrSplit(u) {
+  if (!u.grand) return [u];
+  return [0, 1].map(st => {
+    const toks = []; let grp = [], join = false;
+    const flush = () => { const k = grp.filter(t => (t.q.startsWith('lower') ? 1 : 0) === st); k.forEach((t, i) => { if (i) toks.push({ r: 'chord', p: '.', l: '.', a: '_', s: '_', q: '.', x: t.x, y: t.y }); toks.push(Object.assign({}, t, { q: t.q.replace('lower', 'upper') })); }); grp = []; };
+    u.toks.forEach(t => {
+      if (t.r === 'chord') { join = true; return; }
+      if (/^(note|rest)_/.test(t.r)) { if (!join) flush(); grp.push(t); join = false; return; }
+      flush(); join = false;
+      if (/^(clef|dynamic|octave)/.test(t.r) && (t.q.startsWith('lower') ? 1 : 0) !== st) return;
+      toks.push(Object.assign({}, t, { q: t.q.replace('lower', 'upper') }));
+    });
+    flush(); return Object.assign({}, u, { grand: false, toks, harm: st ? null : u.harm, lyr: st ? u.lyr : null });
+  });
+}
+
 /* pages : [{ systems: [{ units: [{grand, toks, k, x0, harm, lyr}] }] }] */
 function omrBuild(systems, opt) {
+  if (opt.voice === 'solo') systems = systems.flatMap(s => s.units.flatMap(omrSplit).map(u => ({ units: [u] })));
   systems = systems.map(s => s.units.map(u => ({ u, g: u.grand, ms: omrMeasures(u) })).filter(x => x.ms.length)).filter(s => s.length);
   if (!systems.length) throw new Error('Aucune note reconnue sur cette image.');
   // parties : la disposition la plus fréquente parmi les plus fournies
@@ -3021,6 +3067,8 @@ function omrBuild(systems, opt) {
     return res;
   });
   const grand = ref.map((r, p) => cols.some(c => c[p] && c[p].g));
+  // portée simple : les rares doublures isolées sont des erreurs de lecture, pas une deuxième voix
+  ref.forEach((_, p) => { if (grand[p]) return; const l = cols.flatMap(c => c[p] ? c[p].ms : []); if (opt.voice === 'solo' || l.filter(omrPoly).length <= Math.max(1, l.length * 0.12)) l.forEach(omrMono); });
   // durée attendue des mesures, par zone de chiffrage
   const lenOf = (list) => { const l = []; list.forEach(m => { const a = omrPlace(m, { staff: 1 }, 0); if (a.real && a.tot) l.push(a.tot); }); return l; };
   const flat = cols.map(c => c.filter(Boolean));
