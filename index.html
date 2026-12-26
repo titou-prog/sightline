@@ -54,6 +54,7 @@
   #toast { transition: opacity .3s, transform .3s; }
   .tap-flash { position:absolute; width:28px; height:28px; margin:-14px 0 0 -14px; border-radius:999px; background:rgba(99,102,241,.35); pointer-events:none; animation: tf .5s ease-out forwards; }
   @keyframes tf { to { transform: scale(2.2); opacity:0; } }
+  #playBar { position:absolute; left:0; top:0; pointer-events:none; will-change:transform; background:linear-gradient(90deg, rgba(225,29,72,0), rgba(225,29,72,.42) 22%, rgba(225,29,72,.42) 78%, rgba(225,29,72,0)); }
   /* ---------- téléphones (Android, iPhone) : commandes repliées ---------- */
   .m-only { display:none !important; }
   @media (max-width:640px), (max-height:500px) {
@@ -1094,7 +1095,7 @@ async function renderScore() {
   }
   measureStepPositions();
   S.rendering = false;
-  moveCursor(S.curIdx, true);
+  moveCursor(S.curIdx, true); sndWarm();
 }
 
 /* positions de la barre de lecture pour chaque étape (toucher → position, défilement) */
@@ -1103,20 +1104,21 @@ function measureStepPositions() {
   c.reset();
   for (let i = 0; i < S.steps.length; i++) {
     const el = c.cursorElement;
-    pos.push({ x: parseFloat(el.style.left) || 0, y: parseFloat(el.style.top) || 0, w: parseFloat(el.style.width) || el.width || 10, h: parseFloat(el.style.height) || 0 });
+    pos.push({ x: parseFloat(el.style.left) || 0, y: parseFloat(el.style.top) || 0, w: parseFloat(el.style.width) || el.width || 10, h: parseFloat(el.style.height) || el.height || 0 });
     c.next();
   }
   S.stepPos = pos; S.cursorAt = -1;
   c.reset(); S.cursorAt = 0;
+  // notre propre barre : simple rectangle déplacé par la puce graphique, sans recalcul à chaque note
+  c.hide(); let b = $('#playBar'); if (!b) { b = document.createElement('div'); b.id = 'playBar'; } $('#osmd').appendChild(b);
 }
 
 function moveCursor(idx, force) {
   if (!S.osmd || S.rendering || !S.steps.length) return;
   idx = Math.max(0, Math.min(S.steps.length - 1, idx));
-  const c = S.osmd.cursor;
   if (!force && idx === S.cursorAt) return;
-  if (idx === S.cursorAt + 1) c.next();
-  else { c.iterator = S.steps[idx].it.clone(); c.update(); }
+  const p0 = S.stepPos[idx], bar = $('#playBar');
+  if (p0 && bar) { bar.style.width = p0.w + 'px'; bar.style.height = p0.h + 'px'; bar.style.transform = `translate3d(${p0.x}px,${p0.y}px,0)`; }
   S.cursorAt = idx; S.curIdx = idx;
   const st = S.steps[idx];
   $('#measureInfo').textContent = `${st.mNum} / ${S.steps[S.steps.length - 1].mNum}`;
@@ -1171,15 +1173,23 @@ function followCursor(idx) {
 /* =====================================================================
    AUDIO
    ===================================================================== */
-const A = { ctx: null, master: null, comp: null, unlocked: false };
-function ensureAudio() {
+/* Sons calculés une seule fois à l'avance, puis relus : jouer une note ne coûte presque rien à l'iPad. */
+const A = { ctx: null, master: null, comp: null, unlocked: false, voices: [], bank: {} };
+const VOICES_MAX = 36, SND_SR = 32000;
+function ensureAudio(kind) {
+  // lecture : tampon large (sans coupure) ; enregistrement : tampon court (clic et micro bien calés)
+  kind = kind || 'playback'; if (A.ctx && A.kind !== kind) { try { A.ctx.close(); } catch (e) {} A.ctx = null; A.voices = []; A.unlocked = false; }
+  A.kind = kind;
   if (!A.ctx) {
     const AC = window.AudioContext || window.webkitAudioContext;
-    A.ctx = new AC({ latencyHint: 'interactive' });
+    A.ctx = new AC({ latencyHint: kind });          // tampon plus large : pas de coupure quand l'écran travaille
+    // chaîne de sortie : volume → limiteur doux → niveau → arrondi des crêtes (jamais d'écrêtage)
     A.comp = A.ctx.createDynamicsCompressor();
-    A.comp.threshold.value = -14; A.comp.ratio.value = 4;
-    A.master = A.ctx.createGain(); A.master.gain.value = S.set.masterVol / 100;
-    A.master.connect(A.comp); A.comp.connect(A.ctx.destination);
+    A.comp.threshold.value = -12; A.comp.knee.value = 12; A.comp.ratio.value = 5; A.comp.attack.value = 0.008; A.comp.release.value = 0.3;
+    const post = A.ctx.createGain(); post.gain.value = 0.6;
+    const sh = A.ctx.createWaveShaper(), c = new Float32Array(2049); for (let i = 0; i < c.length; i++) { const x = i / 1024 - 1, a = Math.abs(x); c[i] = a < 0.7 ? x : Math.sign(x) * (0.7 + 0.25 * Math.tanh((a - 0.7) / 0.25)); } sh.curve = c;
+    A.comp.connect(post); post.connect(sh); sh.connect(A.ctx.destination);
+    A.master = A.ctx.createGain(); A.master.gain.value = S.set.masterVol / 100; A.master.connect(A.comp);
   }
   if (A.ctx.state !== 'running') A.ctx.resume();
   if (!A.unlocked) { // déverrouillage iOS
@@ -1189,42 +1199,68 @@ function ensureAudio() {
 }
 const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
 
-function playTone(midi, t, dur, vol, timbre) {
-  const ctx = A.ctx, f = mtof(midi);
-  const g = ctx.createGain(); g.connect(A.master);
-  const end = t + Math.max(0.05, dur);
-  const v = 0.22 * vol;
-  if (timbre === 'soft') {
-    const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f;
-    const o2 = ctx.createOscillator(); o2.type = 'triangle'; o2.frequency.value = f; const g2 = ctx.createGain(); g2.gain.value = 0.25; o2.connect(g2); g2.connect(g);
-    const lfo = ctx.createOscillator(); lfo.frequency.value = 5.2; const lg = ctx.createGain(); lg.gain.value = f * 0.004; lfo.connect(lg); lg.connect(o.frequency); lfo.start(t + 0.25); lfo.stop(end + 0.2);
-    o.connect(g);
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v * 1.1, t + 0.06);
-    g.gain.setValueAtTime(v * 1.1, Math.max(t + 0.06, end - 0.06)); g.gain.exponentialRampToValueAtTime(0.0001, end + 0.08);
-    o.start(t); o2.start(t); o.stop(end + 0.15); o2.stop(end + 0.15);
-  } else if (timbre === 'organ') {
-    [1, 2, 3, 4].forEach((h, i) => { const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f * h; const gg = ctx.createGain(); gg.gain.value = [1, .5, .25, .15][i]; o.connect(gg); gg.connect(g); o.start(t); o.stop(end + 0.1); });
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v * 0.7, t + 0.02);
-    g.gain.setValueAtTime(v * 0.7, Math.max(t + 0.02, end - 0.03)); g.gain.exponentialRampToValueAtTime(0.0001, end + 0.05);
-  } else { // piano
-    const flt = ctx.createBiquadFilter(); flt.type = 'lowpass'; flt.Q.value = 0.7;
-    flt.frequency.setValueAtTime(Math.min(16000, f * 9), t); flt.frequency.exponentialRampToValueAtTime(Math.min(12000, f * 2.2), t + 1.2);
-    flt.connect(g);
-    const o1 = ctx.createOscillator(); o1.type = 'triangle'; o1.frequency.value = f;
-    const o2 = ctx.createOscillator(); o2.type = 'sine'; o2.frequency.value = f * 2.001; const g2 = ctx.createGain(); g2.gain.value = 0.22;
-    const o3 = ctx.createOscillator(); o3.type = 'sawtooth'; o3.frequency.value = f; const g3 = ctx.createGain(); g3.gain.value = 0.06;
-    o1.connect(flt); o2.connect(g2); g2.connect(flt); o3.connect(g3); g3.connect(flt);
-    const decay = Math.max(0.35, 1.6 - (midi - 48) * 0.02);
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v * 1.3, t + 0.006);
-    g.gain.setTargetAtTime(v * 0.35, t + 0.01, decay * 0.35);
-    g.gain.setTargetAtTime(0.0001, end, 0.06);
-    [o1, o2, o3].forEach(o => { o.start(t); o.stop(end + 0.4); });
+/* un échantillon tous les 3 demi-tons ; au-delà, on change légèrement la vitesse de lecture */
+const sndRoot = m => Math.max(21, Math.min(108, 21 + 3 * Math.round((m - 21) / 3)));
+function sndPiano(root) {
+  const f = mtof(root), low = Math.max(0, Math.min(1, (108 - root) / 87)), len = Math.round(SND_SR * (1.1 + 3.4 * low)), d = new Float32Array(len);
+  const B = 0.00025 * Math.pow(2, (root - 48) / 14), T = 0.35 + 2.6 * low * low + 0.5 * low, bright = 1.05 + 0.75 * (1 - low);
+  for (let k = 1; k <= 18; k++) {
+    const fk = f * k * Math.sqrt(1 + B * k * k); if (fk > 11000) break;
+    // chaque harmonique : deux cordes à peine désaccordées, extinction rapide puis lente
+    const amp = Math.pow(k, -bright) * (k % 7 === 0 ? 0.35 : 1) * Math.exp(-fk / 5200), tau = T / (1 + 0.42 * (k - 1));
+    for (const [det, w] of k < 6 ? [[1, 0.62], [1.0006, 0.38]] : [[1, 1]]) {
+      const om = 2 * Math.PI * fk * det / SND_SR, cs = 2 * Math.cos(om), ph = k * 0.7; let y1 = Math.sin(ph - om), y2 = Math.sin(ph - 2 * om);
+      let e1 = amp * w * 0.7, e2 = amp * w * 0.3; const r1 = Math.exp(-1 / (tau * 0.38 * SND_SR)), r2 = Math.exp(-1 / (tau * 1.5 * SND_SR));
+      for (let i = 0; i < len; i++) { const y = cs * y1 - y2; y2 = y1; y1 = y; d[i] += y * (e1 + e2); e1 *= r1; e2 *= r2; }
+    }
   }
+  let seed = root * 7919, n = 0; const nl = Math.round(SND_SR * 0.012);      // choc du marteau
+  for (let i = 0; i < nl; i++) { seed = (seed * 16807) % 2147483647; n += 0.25 * ((seed / 1073741823.5 - 1) - n); d[i] += n * 0.22 * (1 - i / nl); }
+  const at = Math.round(SND_SR * 0.0025), out = Math.round(len * 0.25); for (let i = 0; i < at; i++) d[i] *= i / at; for (let i = 0; i < out; i++) d[len - 1 - i] *= i / out;
+  return { d };
+}
+function sndLoop(root, timbre) {              // sons tenus : boucle d'une seconde, raccord parfait
+  const f = Math.round(mtof(root)), d = new Float32Array(SND_SR), H = timbre === 'organ' ? [1, 0.5, 0.25, 0.15] : [1, 0.02, 0.05, 0, 0.012], vib = timbre === 'soft' ? f * 0.004 / 5 : 0;
+  for (let i = 0; i < SND_SR; i++) { const p = 2 * Math.PI * f * i / SND_SR + vib * Math.sin(2 * Math.PI * 5 * i / SND_SR); let v = 0; for (let h = 0; h < H.length; h++) if (H[h] && f * (h + 1) < 14000) v += H[h] * Math.sin(p * (h + 1)); d[i] = v; }
+  return { d, loop: true, f };
+}
+function sndGet(midi, timbre) {
+  const root = sndRoot(midi), key = timbre + root; let s = A.bank[key];
+  if (!s) {
+    s = timbre === 'piano' ? sndPiano(root) : sndLoop(root, timbre); let q = 0; const n = Math.min(s.d.length, SND_SR * 0.25); for (let i = 0; i < n; i++) q += s.d[i] * s.d[i];
+    s.k = 0.3 / Math.sqrt(q / n); s.root = root; A.bank[key] = s;           // même force perçue pour toutes les notes
+  }
+  if (!s.buf || s.ctx !== A.ctx) { s.buf = A.ctx.createBuffer(1, s.d.length, SND_SR); s.buf.getChannelData(0).set(s.d); s.ctx = A.ctx; }
+  return s;
+}
+/* prépare en douceur les sons d'une partition, avant qu'on appuie sur lecture */
+let warmT = null;
+function sndWarm() {
+  clearTimeout(warmT); const need = new Set(), tr = S.set.transpose;
+  S.steps.forEach(st => st.notes.forEach(n => { const ts = S.set.tracks[n.track]; need.add((ts ? ts.timbre : 'piano') + ' ' + sndRoot(n.midi + tr)); })); S.chordEvents.forEach(c => (c.midis || []).forEach(m => need.add('piano ' + sndRoot(m + tr))));
+  const l = [...need].filter(k => !A.bank[k.replace(' ', '')]);
+  const next = () => { const k = l.shift(); if (!k) return; const [t, r] = k.split(' '), root = +r; if (!A.bank[t + root]) { const s = t === 'piano' ? sndPiano(root) : sndLoop(root, t); let q = 0; const n = Math.min(s.d.length, SND_SR * 0.25); for (let i = 0; i < n; i++) q += s.d[i] * s.d[i]; s.k = 0.3 / Math.sqrt(q / n); s.root = root; A.bank[t + root] = s; } warmT = setTimeout(next, S.playing ? 60 : 8); };
+  warmT = setTimeout(next, 150);
+}
+function voiceEnd(v, t, fade) { if (v.end <= t) return; try { v.g.gain.cancelScheduledValues(t); v.g.gain.setTargetAtTime(0, t, fade); v.src.stop(t + fade * 7); } catch (e) {} v.end = t; v.off = t + fade * 7; }
+function playTone(midi, t, dur, vol, timbre) {
+  const ctx = A.ctx, now = ctx.currentTime; t = Math.max(t, now + 0.004); dur = Math.max(0.05, dur);
+  const s = sndGet(midi, timbre), V = A.voices = A.voices.filter(v => v.off > now), peak = 0.52 * vol * s.k * (timbre === 'piano' ? 1 : timbre === 'organ' ? 0.5 : 0.62);
+  // même touche : à l'unisson on garde la plus forte, en répétition on étouffe la précédente
+  for (const v of V) if (v.midi === midi && v.off > t) { if (Math.abs(v.t - t) < 0.012 && v.timbre === timbre) { if (v.peak < peak) { v.g.gain.setValueAtTime(peak, v.t); v.peak = peak; } if (t + dur > v.end) { const o = v.end; v.end = t + dur; v.relAt(v.end, o); } return; } if (v.t < t) voiceEnd(v, t, 0.012); }
+  const live = V.filter(v => v.off > t); if (live.length >= VOICES_MAX) voiceEnd(live.reduce((a, b) => a.t <= b.t ? a : b), t, 0.02);
+  const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = s.buf; src.playbackRate.value = mtof(midi) / (s.loop ? s.f : mtof(s.root)); src.connect(g); g.connect(A.master);
+  const rel = timbre === 'piano' ? (midi > 88 ? 0.12 : 0.07) : 0.04;
+  if (s.loop) { src.loop = true; const at = timbre === 'soft' ? 0.05 : 0.015; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + at); } else g.gain.setValueAtTime(peak, t);
+  const v = { midi, t, end: t + dur, off: 0, g, src, peak, timbre };
+  v.relAt = (e, old) => { g.gain.cancelScheduledValues(old - 0.0005); g.gain.setTargetAtTime(0, e, rel); src.stop(e + rel * 7); v.off = e + rel * 7; };
+  src.onended = () => { try { g.disconnect(); src.disconnect(); } catch (e) {} };
+  g.gain.setTargetAtTime(0, v.end, rel); src.start(t); src.stop(v.end + rel * 7); v.off = v.end + rel * 7; V.push(v);
 }
 function click(t, strong) {
   const ctx = A.ctx, o = ctx.createOscillator(), g = ctx.createGain();
-  o.type = 'square'; o.frequency.value = strong ? 1760 : 1175;
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(strong ? 0.35 : 0.22, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+  o.type = 'triangle'; o.frequency.value = strong ? 1760 : 1175;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(strong ? 0.5 : 0.32, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
   o.connect(g); g.connect(A.master); o.start(t); o.stop(t + 0.07);
 }
 
@@ -1260,7 +1296,7 @@ function play() {
   const r = playRange();
   const speed = S.set.speed / 100;
   const st0 = S.steps[r.start];
-  let t0 = ctx.currentTime + 0.12;
+  let t0 = ctx.currentTime + 0.15;
   // décompte
   if (S.set.countIn) {
     const beatSec = (st0.spw / st0.tsD) / speed;
@@ -1277,7 +1313,7 @@ function play() {
   const active = S.chordEvents.find(c => c.sec < E.T0 - 1e-6 && c.sec + c.dur > E.T0 + 1e-6);
   if (active && S.set.chordMode !== 'off') scheduleChord(active, E.lapAudio, E.T0, true);
   S.playing = true; updatePlayBtn();
-  E.timer = setInterval(scheduler, 25);
+  E.timer = setInterval(scheduler, 50);
   scheduler();
   E.raf = requestAnimationFrame(uiLoop);
 }
@@ -1310,7 +1346,7 @@ function pushKey(midi, on, off, color) { E.keyQ.push({ at: on, midi, on: true, c
 
 function scheduler() {
   if (!E) return;
-  const ctx = A.ctx, horizon = ctx.currentTime + 0.3;
+  const ctx = A.ctx, horizon = ctx.currentTime + 0.6, nq = E.keyQ.length;
   const tr = S.set.transpose;
   let guard = 0;
   while (guard++ < 2000) {
@@ -1357,12 +1393,12 @@ function scheduler() {
     }
     E.next++;
   }
-  E.keyQ.sort((a, b) => a.at - b.at || (a.on === b.on ? 0 : a.on ? 1 : -1));
+  if (E.keyQ.length !== nq) E.keyQ.sort((a, b) => a.at - b.at || (a.on === b.on ? 0 : a.on ? 1 : -1));
 }
 
 function uiLoop() {
   if (!E) return;
-  const now = A.ctx.currentTime - S.set.visDelay / 1000 - (A.ctx.outputLatency || 0);
+  const now = A.ctx.currentTime - S.set.visDelay / 1000 - (A.ctx.outputLatency || A.ctx.baseLatency || 0);
   let last = -1;
   while (E.stepQ.length && E.stepQ[0].at <= now) last = E.stepQ.shift().idx;
   if (last >= 0) moveCursor(last);
@@ -1382,6 +1418,7 @@ function stop(resetToStart) {
     const old = A.master; const g = A.ctx.createGain(); g.gain.value = S.set.masterVol / 100; g.connect(A.comp);
     old.gain.setTargetAtTime(0, A.ctx.currentTime, 0.02); setTimeout(() => { try { old.disconnect(); } catch (e) {} }, 300);
     A.master = g;
+    const tc = A.ctx.currentTime; A.voices.forEach(v => { try { v.src.stop(tc + 0.2); } catch (e) {} }); A.voices = [];
   }
   S.playing = false; updatePlayBtn(); clearKeys();
   if (resetToStart && S.steps.length) moveCursor(0, true);
@@ -1575,7 +1612,7 @@ function renderTracks() {
   list.innerHTML = h;
   list.querySelectorAll('[data-on]').forEach(b => b.onclick = () => { const t = S.set.tracks[b.dataset.on]; t.on = !t.on; saveSettings(); renderTracks(); restartIfPlaying(); });
   list.querySelectorAll('[data-solo]').forEach(b => b.onclick = () => { const t = S.set.tracks[b.dataset.solo]; t.solo = !t.solo; saveSettings(); renderTracks(); restartIfPlaying(); });
-  list.querySelectorAll('[data-timbre]').forEach(s => s.onchange = () => { S.set.tracks[s.dataset.timbre].timbre = s.value; saveSettings(); });
+  list.querySelectorAll('[data-timbre]').forEach(s => s.onchange = () => { S.set.tracks[s.dataset.timbre].timbre = s.value; saveSettings(); sndWarm(); });
   list.querySelectorAll('[data-vol]').forEach(s => s.oninput = () => { S.set.tracks[s.dataset.vol].vol = +s.value; saveSettings(); });
   list.querySelectorAll('[data-proj]').forEach(c => c.onchange = async () => {
     const i = +c.dataset.proj; let v = S.set.projVisible.filter(x => x !== i); if (c.checked) v.push(i);
@@ -2222,7 +2259,7 @@ async function recStart() {
   const { num, den } = meterOf($('#recMeter').value);
   const count = $('#recCount').checked, click = $('#recClick').checked;
   lsSet('sightline.rec', { bpm, meter: $('#recMeter').value, count, click });
-  ensureAudio();
+  ensureAudio('interactive');
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('Le micro n\'est pas accessible ici. Ouvre Sightline depuis son adresse GitHub.', 5000); return; }
   try {
     REC.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
