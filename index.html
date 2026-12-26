@@ -15,7 +15,7 @@
   © Tristan Zanchi — Tous droits réservés.
   Bibliothèques tierces : OpenSheetMusicDisplay (BSD-3), JSZip (MIT), Tailwind CSS (MIT),
   TensorFlow.js (Apache-2.0), modèle Basic Pitch de Spotify (Apache-2.0),
-  ONNX Runtime Web (MIT), PDF.js (Apache-2.0).
+  ONNX Runtime Web (MIT), PDF.js (Apache-2.0), Tesseract.js (Apache-2.0).
   Fichiers scan-1.bin à scan-4.bin : homr model weights by the homr contributors,
   https://github.com/liebharc/homr, licensed under CC BY-SA 4.0 (convertis en demi-précision, compressés).
 -->
@@ -242,7 +242,7 @@
     <div class="p-3 rounded-xl bg-slate-800">
       <div class="font-bold mb-1">2. Tu as un PDF ou une partition papier</div>
       <p>Bouton <b>📷 Scanner</b> : photographie la page ou choisis un PDF, puis « Lire la partition ». La lecture se fait sur l'iPad, sans envoi. Le bouton <b>🔍 Vérifier</b> liste ensuite les mesures douteuses et montre l'original.</p>
-      <p class="text-slate-400 mt-2">Lus : notes, rythmes, silences, altérations, clés, armures, mesures, reprises, liaisons. Les accords chiffrés et les paroles ne sont lus que dans les PDF contenant du texte (exportés de MuseScore, par exemple), pas sur les photos. Les partitions manuscrites ne sont pas prises en charge.</p>
+      <p class="text-slate-400 mt-2">Lus : notes, rythmes, silences, altérations, clés, armures, mesures, reprises, liaisons. Les paroles et les accords chiffrés (C, Am, G7…) sont repris tels quels d'un PDF exporté de MuseScore, et reconnus à l'image sur une photo : choisis la langue des paroles avant de lancer, puis relis-les. Les partitions manuscrites ne sont pas prises en charge.</p>
     </div>
     <div class="p-3 rounded-xl bg-slate-800">
       <div class="font-bold mb-1">3. Tu veux la partition de ce que tu joues</div>
@@ -281,6 +281,10 @@
             <select id="scanMode" class="bg-slate-800 rounded-lg px-2 py-2 font-semibold">
               <option value="auto">Détection automatique</option><option value="solo">Mélodie (une seule voix)</option><option value="piano">Piano (par deux)</option><option value="chantpiano">Chant + piano (par trois)</option>
             </select></label>
+          <label class="flex items-center gap-2">Paroles
+            <select id="scanLang" class="bg-slate-800 rounded-lg px-2 py-2 font-semibold">
+              <option value="fra">Français</option><option value="oci">Occitan</option><option value="eng">Anglais</option><option value="spa">Espagnol</option><option value="ita">Italien</option><option value="deu">Allemand</option><option value="lat">Latin</option><option value="">Ne pas les lire</option>
+            </select></label>
           <label class="flex items-center gap-2">Noire à <input type="number" id="scanBpm" min="30" max="240" value="90" class="bg-slate-800 rounded-lg px-2 py-2 w-20 font-semibold"></label>
         </div>
         <button class="btn bg-emerald-600 text-white text-base px-6 py-3 w-full" id="scanGo">Lire la partition</button>
@@ -315,6 +319,7 @@
       <button class="btn btn-dark" id="chkExport">Exporter en MusicXML</button>
     </div>
     <p class="text-xs text-slate-400">Pour corriger une note, exporte le fichier, modifie-le dans MuseScore (gratuit), puis réimporte-le ici.</p>
+    <div id="chkLyr"></div>
     <div id="chkPages" class="space-y-3"></div>
   </div>
 </div>
@@ -2428,12 +2433,13 @@ $('#adjApply').onclick = async () => {
 const SCAN_CFG = {
   ortUrl: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.18.0/dist/',
   pdfUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/legacy/build/',
+  ocrUrl: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/', ocrCore: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1/', ocrLang: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/',
   model: {"enc": ["scan-1.bin", "scan-2.bin"], "dec": ["scan-3.bin", "scan-4.bin"], "encSize": 26444742, "decSize": 47357593, "bytes": 63140064}
 };
 const SC = { pages: [], worker: null, lock: null, busy: false };
 const scanSrc = () => document.getElementById('omr-core').textContent;
 let omrLib = null;     // même code, côté page, pour réécrire la partition sans rescanner
-const omrMain = () => omrLib || (omrLib = new Function(scanSrc() + ';return { build: omrBuild };')());
+const omrMain = () => omrLib || (omrLib = new Function(scanSrc() + ';return { build: omrBuild, harmony: omrHarmony };')());
 
 function openScan() { stop(false); closeSheets(); if (!SC.busy) { scanShow('scanSetup'); renderScanPages(); } openSheet('#sheetScan'); }
 function scanShow(id) { ['scanSetup', 'scanWork'].forEach(i => $('#' + i).classList.toggle('hidden', i !== id)); }
@@ -2498,7 +2504,51 @@ function renderScanPages() {
   $('#scanPages').querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { SC.pages.splice(+b.dataset.rm, 1); if (!SC.pages.length) $('#scanTitle').value = ''; renderScanPages(); });
   $('#scanGo').textContent = n > 1 ? `Lire les ${n} pages` : 'Lire la partition';
 }
-function scanStop() { if (SC.worker) { SC.worker.terminate(); SC.worker = null; } SC.busy = false; if (SC.lock) { SC.lock.release().catch(() => {}); SC.lock = null; } }
+/* Paroles et accords d'une photo : reconnaissance de caractères Tesseract (Apache-2.0), sur l'appareil */
+async function scanWords(strips, lang, say) {
+  if (!window.Tesseract) await loadScript(SCAN_CFG.ocrUrl + 'tesseract.min.js');
+  const w = SC.ocr = await Tesseract.createWorker(lang, 1, { workerPath: SCAN_CFG.ocrUrl + 'worker.min.js', corePath: SCAN_CFG.ocrCore, langPath: SCAN_CFG.ocrLang + lang + '/4.0.0_best_int' });
+  const out = [], WL = 'ABCDEFGabdgijmnsu#0123456789/+°()'; let mode = '';
+  strips = strips.slice().sort((a, b) => (a.kind < b.kind ? 1 : a.kind > b.kind ? -1 : 0));
+  for (let i = 0; i < strips.length && SC.busy; i++) {
+    const s = strips[i]; say(i / strips.length);
+    if (mode !== s.kind) { mode = s.kind; await w.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: mode === 'chord' ? WL : '' }); }
+    const c = scanCanvas(s.w, s.h), x = c.getContext('2d'), id = x.createImageData(s.w, s.h); for (let k = 0, j = 0; k < s.img.length; k++, j += 4) { id.data[j] = id.data[j + 1] = id.data[j + 2] = s.img[k]; id.data[j + 3] = 255; } x.putImageData(id, 0, 0);
+    const { data } = await w.recognize(c); c.width = c.height = 1;
+    const bits = [];                       // une entrée par syllabe imprimée, avec sa position
+    (data.words || []).forEach((W, wi) => (W.symbols || []).forEach(y => {
+      const m = (y.bbox.x0 + y.bbox.x1) / 2; let b = 0, bd = 1e9; s.cl.forEach((q, qi) => { const d = m < q.c0 ? q.c0 - m : m > q.c1 ? m - q.c1 : 0; if (d < bd) { bd = d; b = qi; } });
+      const l = bits[bits.length - 1], q = s.cl[b], X = q.x0 + (m - q.c0) / (q.c1 - q.c0) * (q.x1 - q.x0);
+      if (l && l.b === b && l.wi === wi) { l.t += y.text; l.a = Math.min(l.a, X); l.z = Math.max(l.z, X); } else bits.push({ b, wi, t: y.text, a: X, z: X });
+    }));
+    out.push({ si: s.si, ui: s.ui, pi: s.pi, kind: s.kind, S: s.S, conf: data.confidence, bits, cl: s.cl });
+  }
+  await w.terminate(); SC.ocr = null; return out;
+}
+function scanAttach(systems, first, res) {
+  const lib = omrMain();
+  res.forEach(r => {
+    const S = systems[first[r.pi] + r.si], u = S && S.units[r.ui]; if (!u) return;
+    if (r.kind === 'chord') {
+      // numéros de mesure, « 1. / 2. » et haut de la clé ne sont pas des accords
+      const l = r.bits.filter((b, i) => /[A-G]/.test(b.t) || (i > 0 && !/^\d+[.)]?$/.test(b.t))).map(b => ({ x: b.a, h: lib.harmony(b.t.replace(/[|]/g, '')) })), ok = l.filter(q => q.h);
+      if (ok.length && ok.length >= 0.8 * l.length) u.harm = (u.harm || []).concat(ok.map(q => ({ x: q.x + r.S * 0.3, h: q.h }))).sort((a, b) => a.x - b.x);
+      return;
+    }
+    const chords = r.bits.filter(b => lib.harmony(b.t)).length; if (chords >= 0.75 * r.bits.length) return;   // accords de la ligne suivante
+    let bits = r.bits.map(b => Object.assign(b, { t: b.t.replace(/^[|_~=«»<>*•·\\]+|[|_~=<>*•·\\]+$/g, '').replace(/[’‘`´]/g, "'").replace(/^-+|-+$/g, '') })).filter(b => /[\p{L}]/u.test(b.t));
+    const letters = bits.map(b => b.t).join('').replace(/[^\p{L}]/gu, '').length;
+    const full = bits.filter(b => b.t.replace(/[^\p{L}]/gu, '').length > 1 || /[aàâeéèêiîoôuùy]/i.test(b.t)).length, kinds = new Set(bits.map(b => b.t.toLowerCase()).join('').replace(/[^\p{L}]/gu, '')).size;
+    if (r.conf < 50 || bits.length < 2 || letters < 4 || kinds < 4 || full < bits.length * 0.6) return;
+    bits[0].t = bits[0].t.replace(/^\d+[.)]?\s*/, '');
+    const line = bits.map((b, i) => { const n = bits[i + 1], lastOf = !n || n.b !== b.b; return { x: b.a === b.z || (!lastOf || (i && bits[i - 1].b === b.b)) ? (b.a + b.z) / 2 : (r.cl[b.b].x0 + r.cl[b.b].x1) / 2, t: b.t, next: lastOf && !!r.cl[b.b].next }; });
+    line.forEach((q, i) => { const prev = i > 0 && line[i - 1].next; q.syl = prev && q.next ? 'middle' : q.next ? 'begin' : prev ? 'end' : 'single'; });
+    (u.lyr = u.lyr || []).push(line);
+  });
+  // un ou deux « accords » isolés sur toute la partition : des taches, pas une grille
+  const us = systems.flatMap(q => q.units); if (us.reduce((n, u) => n + (u.harm || []).length, 0) < 3) us.forEach(u => { u.harm = null; });
+}
+function scanStop() { if (SC.ocr) { SC.ocr.terminate().catch(() => {}); SC.ocr = null; } if (SC.worker) { SC.worker.terminate(); SC.worker = null; } SC.busy = false; if (SC.lock) { SC.lock.release().catch(() => {}); SC.lock = null; } }
 
 function scanDraw(P, on, done) {
   const c = $('#scanView'), s = Math.min(1, 1100 / P.h); c.width = Math.round(P.w * s); c.height = Math.round(P.h * s);
@@ -2510,7 +2560,8 @@ $('#scanGo').onclick = async () => {
   if (!SC.pages.length || SC.busy) return;
   SC.busy = true; scanShow('scanWork'); $('#scanBar').style.width = '0%'; $('#scanEta').textContent = ''; $('#scanMsg').textContent = 'Recherche des portées…';
   try { if (navigator.wakeLock) SC.lock = await navigator.wakeLock.request('screen'); } catch (e) {}
-  const title = $('#scanTitle').value.trim() || 'Partition scannée', bpm = Math.max(30, Math.min(240, +$('#scanBpm').value || 90)), mode = $('#scanMode').value;
+  const title = $('#scanTitle').value.trim() || 'Partition scannée', bpm = Math.max(30, Math.min(240, +$('#scanBpm').value || 90)), mode = $('#scanMode').value, lang = $('#scanLang').value, strips = [], first = []; let nSys = 0;
+  try { localStorage.setItem('sightline-paroles', lang); } catch (e) {}
   try {
     const url = URL.createObjectURL(new Blob([scanSrc()], { type: 'text/javascript' })), w = SC.worker = new Worker(url), P = [], keep = [];
     let wait = null; const doneBy = [];
@@ -2527,16 +2578,25 @@ $('#scanGo').onclick = async () => {
     const call = (msg, tr) => new Promise((res, rej) => { wait = { res, rej }; w.postMessage(msg, tr || []); });
     for (const pg of SC.pages) {
       const im = await scanImage(pg.blob), c = scanCanvas(im.naturalWidth, im.naturalHeight), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0);
-      const d = x.getImageData(0, 0, c.width, c.height), r = await call({ cmd: 'page', rgba: d.data.buffer, w: c.width, h: c.height, texts: pg.texts, mode }, [d.data.buffer]); c.width = c.height = 1;
+      const d = x.getImageData(0, 0, c.width, c.height), r = await call({ cmd: 'page', rgba: d.data.buffer, w: c.width, h: c.height, texts: pg.texts, mode, ocr: !!lang }, [d.data.buffer]); c.width = c.height = 1;
       const g = new Uint8Array(r.gray), s = Math.min(1, 1500 / r.h), full = scanCanvas(r.w, r.h), fx = full.getContext('2d'), id = fx.createImageData(r.w, r.h); for (let i = 0, j = 0; i < g.length; i++, j += 4) { id.data[j] = id.data[j + 1] = id.data[j + 2] = g[i]; id.data[j + 3] = 255; } fx.putImageData(id, 0, 0);
       const cv = scanCanvas(Math.round(r.w * s), Math.round(r.h * s)); const cx = cv.getContext('2d'); cx.imageSmoothingQuality = 'high'; cx.drawImage(full, 0, 0, cv.width, cv.height); full.width = full.height = 1;
+      r.strips.forEach(q => strips.push(Object.assign(q, { pi: P.length }))); first.push(nSys); nSys += r.groups.length;
       P.push({ w: r.w, h: r.h, lines: r.lines, groups: r.groups, cv }); doneBy.push(new Set()); keep.push(cv.toDataURL('image/jpeg', 0.72)); scanDraw(P[P.length - 1]);
     }
     if (!P.some(p => p.lines.length)) throw new Error('PORTEES');
     const base = new URL('.', location.href).href;
     const r = await call({ cmd: 'read', cfg: { ortUrl: SCAN_CFG.ortUrl, base, model: SCAN_CFG.model } });
+    if (SC.worker) { SC.worker.terminate(); SC.worker = null; }      // libère la mémoire avant les paroles
+    let noText = false;
+    if (strips.length) {
+      $('#scanMsg').textContent = 'Lecture des paroles…'; $('#scanEta').textContent = ''; $('#scanBar').style.width = '0%';
+      try { scanAttach(r.systems, first, await scanWords(strips, lang, f => { $('#scanBar').style.width = Math.round(f * 100) + '%'; })); } catch (e) { console.warn(e); noText = true; }
+      if (!SC.busy) return;
+    }
     const scan = { systems: r.systems, bpm, time: '', voice: mode === 'solo' ? 'solo' : '', pages: keep, title };
     await saveScan(scan, true);
+    if (noText) toast('Notes lues, mais les paroles n\'ont pas pu l\'être : vérifie la connexion Internet, puis rescanne.', 6000);
     SC.pages = []; $('#scanTitle').value = ''; $('#scanBpm').value = 90;
   } catch (e) {
     console.error(e); const m = String(e.message || e);
@@ -2546,6 +2606,7 @@ $('#scanGo').onclick = async () => {
 };
 async function askInfo(msg) { $('#askNo').style.display = 'none'; try { await ask(msg); } finally { $('#askNo').style.display = ''; } }
 
+try { const l = localStorage.getItem('sightline-paroles'); if (l !== null) $('#scanLang').value = l; } catch (e) {}
 function scanBuild(scan) {
   const f = scan.time ? scan.time.split('/').map(Number) : null;
   return omrMain().build(scan.systems, { title: scan.title, bpm: scan.bpm, time: f, voice: scan.voice || '', lyrics: scan.systems.some(q => q.units.some(u => u.lyr)) });
@@ -2557,16 +2618,31 @@ async function saveScan(scan, isNew) {
   await DB.put(rec); SC.busy = false; closeSheets(); await openScore(rec);
   if (isNew) toast(`${b.measures} mesures lues` + (b.doubts.length ? ` — ${b.doubts.length} à vérifier (bouton 🔍)` : ''), 5000);
 }
+/* paroles modifiables : une ligne par portée, syllabes séparées par un espace ou un trait d'union */
+const lyrText = line => line.map((q, i) => q.t + (i < line.length - 1 ? (q.next ? '-' : ' ') : q.next ? '-' : '')).join('');
+function lyrParse(txt, old) {
+  const t = []; txt.trim().split(/\s+/).filter(Boolean).forEach(w => { const s = w.split('-').filter(Boolean); s.forEach((x, i) => t.push({ t: x, next: i < s.length - 1 || (i === s.length - 1 && /-$/.test(w)) })); });
+  const n = t.length, m = old.length; let a = 0, z = 0;
+  while (a < n && a < m && t[a].t === old[a].t) a++; while (z < n - a && z < m - a && t[n - 1 - z].t === old[m - 1 - z].t) z++;
+  const x0 = a < m ? old[a].x : old[m - 1].x + 40, x1 = m - 1 - z >= a ? old[m - 1 - z].x : x0, k = n - a - z;
+  t.forEach((q, i) => { q.x = i < a ? old[i].x : i >= n - z ? old[m - (n - i)].x : n === m ? old[i].x : k > 1 && x1 > x0 ? x0 + (x1 - x0) * (i - a) / (k - 1) : (x0 + x1) / 2 + (i - a) * 0.01; const p = i > 0 && t[i - 1].next; q.syl = p && q.next ? 'middle' : q.next ? 'begin' : p ? 'end' : 'single'; });
+  return t;
+}
 function openCheck() {
   const s = S.data && S.data.scan; if (!s) return; stop(false);
   $('#chkBpm').value = s.bpm; $('#chkTime').value = s.time || ''; $('#chkVoice').value = s.voice || '';
   $('#chkDoubts').innerHTML = s.doubts.length ? `<p class="mb-2">Le rythme ne tombe pas juste dans ces mesures. Touche un numéro pour y aller :</p><div class="flex flex-wrap gap-2">${s.doubts.map(n => `<button class="btn btn-dark" data-m="${n}">${n}</button>`).join('')}</div>` : '<p>Toutes les mesures ont une durée juste. Une hauteur de note peut quand même être fausse : écoute en suivant l\'original.</p>';
   $('#chkDoubts').querySelectorAll('[data-m]').forEach(b => b.onclick = () => { const n = +b.dataset.m, i = S.steps.findIndex(q => q.m === n - 1); $('#sheetCheck').classList.remove('open'); if (i >= 0) seek(i); });
   $('#chkPages').innerHTML = (s.pages || []).map((p, i) => `<img src="${p}" alt="Page originale ${i + 1}" class="w-full rounded-lg bg-white">`).join('');
+  const L = []; s.systems.forEach((q, i) => q.units.forEach((u, j) => (u.lyr || []).forEach((l, k) => L.push([i, j, k, l]))));
+  $('#chkLyr').innerHTML = L.length ? '<div class="font-bold mb-1">Paroles</div><p class="text-xs text-slate-400 mb-2">Une ligne par portée. Un trait d\'union sépare les syllabes d\'un mot. Corrige, puis touche Appliquer.</p>' : '';
+  L.forEach(([i, j, k, l]) => { const e = document.createElement('input'); e.type = 'text'; e.className = 'w-full bg-slate-800 rounded-lg px-3 py-2 mb-1'; e.setAttribute('aria-label', 'Paroles, ligne ' + (i + 1)); e.value = lyrText(l); e.dataset.v = e.value; e.dataset.k = [i, j, k].join(); $('#chkLyr').appendChild(e); });
   openSheet('#sheetCheck');
 }
 $('#btnCheck').onclick = openCheck;
-$('#chkApply').onclick = async () => { const s = S.data.scan; s.bpm = Math.max(30, Math.min(240, +$('#chkBpm').value || 90)); s.time = $('#chkTime').value; s.voice = $('#chkVoice').value; loading(true); try { await saveScan(s, false); } catch (e) { toast(e.message, 4000); } finally { loading(false); } };
+$('#chkApply').onclick = async () => { const s = S.data.scan; s.bpm = Math.max(30, Math.min(240, +$('#chkBpm').value || 90)); s.time = $('#chkTime').value; s.voice = $('#chkVoice').value;
+  $('#chkLyr').querySelectorAll('input').forEach(e => { if (e.value === e.dataset.v) return; const [i, j, k] = e.dataset.k.split(',').map(Number), u = s.systems[i].units[j]; u.lyr[k] = lyrParse(e.value, u.lyr[k]); });
+  s.systems.forEach(q => q.units.forEach(u => { if (u.lyr) u.lyr = u.lyr.filter(l => l.length); })); loading(true); try { await saveScan(s, false); } catch (e) { toast(e.message, 4000); } finally { loading(false); } };
 $('#chkExport').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([S.data.xml], { type: 'application/vnd.recordare.musicxml+xml' })); a.download = S.data.name.replace(/[^\p{L}\d ._-]+/gu, '') + '.musicxml'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); };
 
 /* ---------------- démarrage ---------------- */
@@ -2933,7 +3009,7 @@ function omrMeasures(unit) {
     if (t.r === 'chord') { join = true; continue; }
     const st = unit.grand && t.q.startsWith('lower') ? 1 : 0, v2 = t.q.endsWith('2') ? 1 : 0;
     if (/^(note|rest)_/.test(t.r)) {
-      const D = omrDur(t.r.slice(5)), n = Object.assign({ st, v2, rest: t.r[0] === 'r', x: t.x, s: t.s, a: t.a }, D);
+      const D = omrDur(t.r.slice(5)), n = Object.assign({ st, v2, rest: t.r[0] === 'r', x: t.x, X: unit.x0 + t.x / unit.k, si: unit.si, s: t.s, a: t.a }, D);
       if (!n.rest) {
         if (!/^[A-G]\d$/.test(t.p)) { join = false; continue; }
         n.step = t.p[0]; n.oct = +t.p[1] + clefOct[st] + oct[st]; n.alt = { '#': 1, '##': 2, b: -1, bb: -2 }[t.l] || 0;
@@ -3005,6 +3081,11 @@ function omrSolve(m, M) {
 }
 const omrMode = l => { const c = new Map(); l.forEach(v => c.set(v, (c.get(v) || 0) + 1)); let b = 0, n = 0; for (const [v, k] of c) if (k > n || (k === n && v > b)) { b = v; n = k; } return b; };
 
+/* positions lues par le modèle : un peu bruitées, on les remet dans l'ordre (moyennes groupées) */
+function omrMonotone(x) {
+  const b = []; x.forEach(v => { b.push([v, 1]); while (b.length > 1 && b[b.length - 2][0] > b[b.length - 1][0]) { const q = b.pop(), r = b[b.length - 1]; r[0] = (r[0] * r[1] + q[0] * q[1]) / (r[1] + q[1]); r[1] += q[1]; } });
+  return b.flatMap(([v, n]) => new Array(n).fill(v));
+}
 /* aligne une liste de textes (x croissants) sur des événements : programmation dynamique */
 function omrAlign(items, xs, tol) {
   const n = items.length, m = xs.length, C = Array.from({ length: n + 1 }, () => new Float64Array(m + 1)), W = Array.from({ length: n + 1 }, () => new Uint8Array(m + 1));
@@ -3056,7 +3137,10 @@ function omrSplit(u) {
 /* pages : [{ systems: [{ units: [{grand, toks, k, x0, harm, lyr}] }] }] */
 function omrBuild(systems, opt) {
   if (opt.voice === 'solo') systems = systems.flatMap(s => s.units.flatMap(omrSplit).map(u => ({ units: [u] })));
-  systems = systems.map(s => s.units.map(u => ({ u, g: u.grand, ms: omrMeasures(u) })).filter(x => x.ms.length)).filter(s => s.length);
+  systems = systems.map((s, si) => s.units.map(u => { u = Object.assign({}, u, { si }); return { u, g: u.grand, ms: omrMeasures(u) }; }).filter(x => x.ms.length)).filter(s => s.length);
+  // une « portée » isolée sans aucune note n'est qu'un parasite de l'image
+  const sung = x => x.ms.some(m => m.groups.some(g => g.n.some(n => !n.rest)));
+  if (systems.some(s => s.some(sung))) systems = systems.filter(s => s.some(sung) || s.some(x => x.ms.length > 1));
   if (!systems.length) throw new Error('Aucune note reconnue sur cette image.');
   // parties : la disposition la plus fréquente parmi les plus fournies
   const big = Math.max(...systems.map(s => s.length)), lay = systems.filter(s => s.length === big).map(s => s.map(x => x.g ? 'G' : 'S').join(''));
@@ -3078,8 +3162,8 @@ function omrBuild(systems, opt) {
   zones = zones.filter((q, i) => { if (!i) return true; const p = zones[i - 1]; if (p.M === q.M && p.den === q.den) return false; if (q.l.length < 2 && !flat[q.si][0].ms[q.i].den) return false; return true; });
   if (opt.time) zones = [{ si: 0, i: 0, l: [], num: opt.time[0], den: opt.time[1], M: opt.time[0] * OW / opt.time[1] }];
   const zoneAt = (si, i) => { let r = zones[0]; for (const q of zones) if (q.si < si || (q.si === si && q.i <= i)) r = q; return r; };
-  // nombre de mesures par système : on répare les barres oubliées ou en trop
   const doubts = new Set(), G = [];
+  // nombre de mesures par système : on répare les barres oubliées ou en trop
   flat.forEach((c, si) => {
     const cnt = c.map(x => x.ms.length), want = Math.max(omrMode(cnt), 0);
     c.forEach(x => {
@@ -3089,6 +3173,20 @@ function omrBuild(systems, opt) {
         for (let k = 1; k < x.ms[i].groups.length; k++) { const A = Object.assign({}, x.ms[i], { groups: x.ms[i].groups.slice(0, k), bar: 'barline' }), B = Object.assign({}, x.ms[i], { groups: x.ms[i].groups.slice(k), clefs: [], key: null, den: null, rs: false, volta: false, dyn: [], oct: [] }); if (omrSolve(A, M).ok && omrSolve(A, M).real) { x.ms.splice(i, 1, A, B); break; } }
       }
     });
+  });
+  // mesure coupée en deux par un retour à la ligne : on recolle les deux morceaux
+  flat.forEach((c, si) => {
+    const nx = flat[si + 1]; if (!nx || !c.length || nx.length !== c.length) return;
+    const n = Math.max(...c.map(x => x.ms.length)); if (n < 1 || c.some(x => x.ms.length !== n) || nx.some(x => x.ms.length < 2)) return;
+    const M = zoneAt(si, n - 1).M, A = c.map(x => x.ms[n - 1]), B = nx.map(x => x.ms[0]);
+    if (A.some(m => /repeat/.test(m.bar || '')) || B.some(m => m.rs || m.volta || m.den)) return;
+    const a = A.map(m => omrSolve(m, M)), b = B.map(m => omrSolve(m, M)), real = a.map((q, i) => [q, b[i]]).filter(([q, r]) => !q.empty && !r.empty);
+    if (!real.length || !real.every(([q, r]) => q.tot < M - 40 && r.tot < M - 40 && Math.abs(q.tot + r.tot - M) < 40)) return;
+    A.forEach((m, i) => { const q = B[i], k = m.groups.length; m.groups.push(...q.groups); ['clefs', 'dyn', 'oct'].forEach(f => q[f].forEach(o => m[f].push(Object.assign({}, o, { at: o.at + k })))); m.bar = q.bar; m.voltaEnd = m.voltaEnd || q.voltaEnd; const f = nx[i].ms[1]; if (f.key === null) f.key = q.key; nx[i].ms.shift(); });
+    nx.shifted = 1;
+  });
+  flat.forEach((c, si) => {
+    if (!c.length) return;
     const n = Math.max(...c.map(x => x.ms.length));
     for (let i = 0; i < n; i++) { G.push({ si, i, zone: zoneAt(si, i), parts: cols[si].map(x => (x && x.ms[i]) || null), units: cols[si], bad: c.some(x => x.ms.length !== n), sys: i === 0 }); }
   });
@@ -3125,13 +3223,12 @@ function omrBuild(systems, opt) {
         if (sl && !ch.some(n => n.tie) && open.length < 3) open.push(sl); });
     });
     // accords chiffrés et paroles (PDF contenant du texte)
-    let si = -1;
-    G.forEach((g, gi) => {
-      if (g.si === si) return; si = g.si; const U = g.units[p]; if (!U || !(U.u.harm || U.u.lyr)) return;
-      const evs = []; for (let k = gi; k < G.length && G[k].si === si; k++) { const seen = new Map(); G[k].ev.filter(n => n.st === 0 && !n.grace && !n.full).forEach(n => { if (!seen.has(n.t) || (seen.get(n.t).rest && !n.rest)) seen.set(n.t, n); }); if (!seen.size) { const f = G[k].ev.find(n => n.st === 0); if (f) seen.set(0, f); } evs.push(...[...seen.values()].sort((a, b) => a.t - b.t)); }
-      const X = n => U.u.x0 + n.x / U.u.k, u = 20 / U.u.k;
-      if (U.u.harm) omrAlign(U.u.harm, evs.map(X), 6 * u).forEach(([a, b]) => { (evs[b].harm = evs[b].harm || []).push(U.u.harm[a].h); });
-      if (U.u.lyr) { const sing = evs.filter(n => !n.rest && !n.tieStop); U.u.lyr.forEach((line, li) => omrAlign(line, sing.map(X), 4 * u).forEach(([a, b]) => { (sing[b].ly = sing[b].ly || []).push([li + 1, line[a]]); })); }
+    cols.forEach(cx => {
+      const U = cx[p]; if (!U || !(U.u.harm || U.u.lyr)) return; const evs = [];
+      G.forEach(g => { const seen = new Map(); g.ev.filter(n => n.si === U.u.si && n.st === 0 && !n.grace && !n.full).forEach(n => { if (!seen.has(n.t) || (seen.get(n.t).rest && !n.rest)) seen.set(n.t, n); }); if (!seen.size) { const f = g.ev.find(n => n.st === 0 && n.si === U.u.si); if (f) seen.set(0, f); } evs.push(...[...seen.values()].sort((a, b) => a.t - b.t)); });
+      const u = 20 / U.u.k;
+      if (U.u.harm) omrAlign(U.u.harm, omrMonotone(evs.map(n => n.X)), 6 * u).forEach(([a, b]) => { (evs[b].harm = evs[b].harm || []).push(U.u.harm[a].h); });
+      if (U.u.lyr) { const sing = evs.filter(n => !n.rest && !n.tieStop), xs = omrMonotone(sing.map(n => n.X)); U.u.lyr.forEach((line, li) => (line.length === xs.length ? line.map((_, i) => [i, i]) : omrAlign(line, xs, 8 * u)).forEach(([a, b]) => { (sing[b].ly = sing[b].ly || []).push([li + 1, line[a]]); })); }
     });
     let xml = '', key = null, clef = [null, null], zone = null, ending = 0, prevEnd = false, inEnd = false;
     G.forEach(g => {
@@ -3263,6 +3360,87 @@ function omrTexts(P, texts) {
   }
 }
 
+/* ---------- 7. textes d'une photo : on isole chaque ligne de paroles pour la reconnaissance de caractères ---------- */
+function omrBand(P, k, ya, yb) {           // bande horizontale qui suit la courbure de la portée k
+  const s = P.det.staves[k], S = s.S, x0 = Math.max(0, Math.round(s.x0 - 1.5 * S)), x1 = Math.min(P.w, Math.round(s.x1 + 1.5 * S)), W = x1 - x0, H = Math.round(yb - ya);
+  const b = new Uint8Array(W * H), g = new Uint8Array(W * H).fill(255);
+  for (let x = 0; x < W; x++) { const o = s.y(Math.max(s.x0, Math.min(s.x1, x + x0))) + ya; for (let y = 0; y < H; y++) { const Y = Math.round(o + y); if (Y < 0 || Y >= P.h) continue; const i = Y * P.w + x + x0; g[y * W + x] = P.g[i]; b[y * W + x] = P.b[i] < 128 ? 1 : 0; } }
+  return { b, g, W, H, x0, S };
+}
+function omrBlobs(B) {                      // composantes connexes
+  const { b, W, H } = B, id = new Int32Array(W * H), out = [], st = [];
+  for (let i = 0; i < b.length; i++) {
+    if (!b[i] || id[i]) continue; const n = out.length + 1, c = { id: n, x0: W, x1: 0, y0: H, y1: 0, a: 0 }; st.push(i); id[i] = n;
+    while (st.length) { const q = st.pop(), x = q % W, y = (q / W) | 0; c.a++; if (x < c.x0) c.x0 = x; if (x > c.x1) c.x1 = x; if (y < c.y0) c.y0 = y; if (y > c.y1) c.y1 = y;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= W || Y >= H) continue; const j = Y * W + X; if (b[j] && !id[j]) { id[j] = n; st.push(j); } } }
+    c.w = c.x1 - c.x0 + 1; c.h = c.y1 - c.y0 + 1; out.push(c);
+  }
+  B.id = id; return out;
+}
+function omrTextLines(B, minN) {
+  const S = B.S, all = omrBlobs(B).filter(c => c.a > S * S * 0.006 && c.h < 2.1 * S && (c.w < 4.5 * S || (c.w < 10 * S && c.a > 0.28 * c.w * c.h)) && c.y0 > 0 && c.y1 < B.H - 1);
+  const big = all.filter(c => c.h > 0.42 * S && c.h < 1.9 * S), used = new Set(), lines = [];
+  const hist = new Float32Array(B.H + 1); big.forEach(c => hist[c.y1]++);
+  const win = Math.max(1, Math.round(0.16 * S));
+  for (;;) {
+    let by = -1, bn = 0; for (let y = 0; y < B.H; y++) { let n = 0; for (let d = -win; d <= win; d++) n += hist[y + d] || 0; if (n > bn) { bn = n; by = y; } }
+    if (bn < minN) break;
+    const core = big.filter(c => !used.has(c) && Math.abs(c.y1 - by) <= win); if (core.length < minN) break;
+    const base = core.map(c => c.y1).sort((a, b) => a - b)[core.length >> 1], hs = core.map(c => c.h).sort((a, b) => a - b), xh = hs[Math.floor(hs.length * 0.25)];
+    const mem = all.filter(c => !used.has(c) && c.y1 > base - 2.1 * xh && c.y0 < base - 0.05 * xh && c.y0 > base - 2.6 * xh && c.y1 < base + 0.75 * xh);
+    mem.forEach(c => { used.add(c); if (hist[c.y1] > 0 && big.includes(c)) hist[c.y1]--; });
+    for (let d = -win; d <= win; d++) if (hist[by + d]) hist[by + d] = 0;
+    if (!lines.some(l => Math.abs(l.base - base) < 1.1 * xh)) lines.push({ base, xh, mem });
+  }
+  return lines.sort((a, b) => a.base - b.base);
+}
+function omrStrip(B, L, chord) {            // resserre la ligne : les syllabes d'un même mot se touchent, le dictionnaire peut aider
+  const { base, xh } = L, mem = L.mem.slice().sort((a, b) => a.x0 - b.x0), cl = [];
+  const hy = c => c.h < 0.38 * xh && c.w > 0.22 * xh && c.w < 1.5 * xh && c.w > 1.25 * c.h && c.y0 > base - 0.95 * xh && c.y1 < base - 0.12 * xh;
+  const under = c => c.h < 0.3 * xh && c.w > 1.2 * xh && c.y0 > base - 0.15 * xh;
+  let hyph = [];
+  mem.forEach(c => {
+    if (under(c)) return; const l = cl[cl.length - 1];
+    if (hy(c) && !mem.some(o => o !== c && !hy(o) && o.x0 <= c.x1 && o.x1 >= c.x0)) { hyph.push(c); return; }
+    if (l && c.x0 - l.x1 <= 0.42 * xh && !hyph.some(h => h.x0 > l.x1 - 1 && h.x1 < c.x0 + 1)) { l.x1 = Math.max(l.x1, c.x1); l.c.push(c); } else cl.push({ x0: c.x0, x1: c.x1, c: [c] });
+  });
+  const keep = cl.filter(q => q.c.some(c => c.h > 0.45 * xh)); if (!keep.length) return null;
+  keep.forEach((q, i) => { const n = keep[i + 1]; q.next = !chord && !!n && hyph.some(h => h.x0 >= q.x1 - 1 && h.x1 <= n.x0 + 1); });
+  const last = keep[keep.length - 1]; if (!chord && hyph.some(h => h.x0 > last.x1)) last.next = true;
+  const f = (chord ? 30 : 26) / xh, pad = 14, top = base - 2.3 * xh, bot = base + 0.95 * xh, h = Math.round((bot - top) * f) + 2 * pad;
+  let cx = pad; keep.forEach(q => { q.c0 = cx; cx += (q.x1 - q.x0 + 1) * f; q.c1 = cx; cx += (q.next ? 0.16 : chord ? 1.6 : 0.8) * xh * f; });
+  const w = Math.ceil(cx) + pad, im = new Uint8Array(w * h).fill(255);
+  keep.forEach(q => {
+    const ids = new Set(q.c.map(c => c.id)), a = Math.floor(q.c0) - 1, z = Math.ceil(q.c1) + 1;
+    const val = (X, Y) => { if (X < 0 || Y < 0 || X >= B.W || Y >= B.H) return 255; for (let d = -1; d <= 1; d++) for (let e = -1; e <= 1; e++) { const xx = X + d, yy = Y + e; if (xx >= 0 && yy >= 0 && xx < B.W && yy < B.H && ids.has(B.id[yy * B.W + xx])) return B.g[Y * B.W + X]; } return 255; };
+    for (let x = Math.max(0, a); x < Math.min(w, z); x++) for (let y = 0; y < h; y++) { const X = (x - q.c0) / f + q.x0, Y = (y - pad) / f + top, xi = Math.floor(X), yi = Math.floor(Y), tx = X - xi, ty = Y - yi; const v = (val(xi, yi) * (1 - tx) + val(xi + 1, yi) * tx) * (1 - ty) + (val(xi, yi + 1) * (1 - tx) + val(xi + 1, yi + 1) * tx) * ty; if (v < im[y * w + x]) im[y * w + x] = v; }
+  });
+  return { img: im, w, h, cl: keep.map(q => ({ c0: q.c0, c1: q.c1, x0: q.x0 + B.x0, x1: q.x1 + B.x0, next: q.next })) };
+}
+function omrStrips(P) {
+  const st = P.det.staves, out = [];
+  P.sys.forEach((s, si) => s.forEach((u, ui) => {
+    const k0 = u.st[0], k1 = u.st[u.st.length - 1], A = st[k0], Z = st[k1], xm = (A.x0 + A.x1) / 2, up = st[k0 - 1], dn = st[k1 + 1];
+    if (u.st.length === 1) {
+      const lim = dn ? dn.y(xm) - 2 * dn.S - A.y(xm) - 0.6 * A.S : 15 * A.S, yb = Math.min(lim, 17 * A.S, P.h - A.y(xm) - 2);
+      if (yb > 4 * A.S) { const B = omrBand(P, k0, 2.35 * A.S, yb); omrTextLines(B, 5).slice(0, 6).forEach(L => { const r = omrStrip(B, L, false); if (r) out.push(Object.assign(r, { si, ui, kind: 'lyr', off: L.base, S: A.S })); }); }
+    }
+    const room = up ? A.y(xm) - up.y(xm) - 2 * up.S - 0.4 * A.S : A.y(xm); const ya = Math.min(8 * A.S, room);
+    if (ya > 3.6 * A.S) { const B = omrBand(P, k0, -ya, -2.3 * A.S); omrTextLines(B, 1).slice(-4).forEach(L => { const r = omrStrip(B, L, true); if (r && r.cl.length < 24) out.push(Object.assign(r, { si, ui, kind: 'chord', S: A.S })); }); }
+  }));
+  return out;
+}
+/* silence de mesure « vu » après la dernière barre alors que la portée y est vide */
+function omrTail(P, u) {
+  const T = u.toks; let e = T.length; while (e && !/^(note|rest)_/.test(T[e - 1].r)) e--;
+  let b = e; while (b && !/barline|repeat/.test(T[b - 1].r)) b--;
+  if (!b || e <= b) return; const m = T.slice(b, e); if (m.some(t => /^note_/.test(t.r))) return;
+  const s = P.det.staves[u.st[0]], last = T.slice(0, b).filter(t => /^(note|rest)_/.test(t.r)).pop(); if (!last) return;
+  const xa = Math.round(u.x0 + Math.max(last.x, T[b - 1].x) / u.k + 1.3 * s.S), xb = Math.round(s.x1 - 0.7 * s.S); let run = 0, best = 0;
+  for (let x = xa; x < xb; x++) { const y = s.y(x); let d = 0; for (const q of [-0.7, -0.3, 0.3]) if (P.b[Math.round(y + q * s.S) * P.w + x] < 128) d++; run = d ? run + 1 : 0; if (run > best) best = run; }
+  if (xb - xa < 2 * s.S || best < 0.35 * s.S) u.toks = T.slice(0, b);
+}
+
 /* ---------- travailleur : reçoit des images, renvoie les symboles ---------- */
 let OR = null;
 const post = (type, d) => self.postMessage(Object.assign({ type }, d || {}));
@@ -3307,7 +3485,7 @@ async function omrRead(cfg) {
     let dec = await OR.InferenceSession.create(d.data, so); d = null;
     for (const q of part) {
       post('unit', { pi: q.pi, st: q.u.st, phase: 'read', done, total: N });
-      const at = done; q.u.toks = await omrDecode(OR, dec, q.ctx, n => post('progress', { f: (at + 0.65 * Math.min(0.95, n / 90)) / N })); q.ctx = null; done = at + 0.65; post('progress', { f: done / N });
+      const at = done; q.u.toks = await omrDecode(OR, dec, q.ctx, n => post('progress', { f: (at + 0.65 * Math.min(0.95, n / 90)) / N })); q.ctx = null; omrTail(q.p, q.u); done = at + 0.65; post('progress', { f: done / N });
     }
     await dec.release(); dec = null;
   }
@@ -3318,10 +3496,11 @@ if (typeof self !== 'undefined' && typeof importScripts === 'function') self.onm
   try {
     if (m.cmd === 'page') {
       const P = omrPage(omrGray(new Uint8ClampedArray(m.rgba), m.w, m.h), m.w, m.h, m.mode);
-      P.b = null; P.sys = P.sys.map(s => s.map(u => ({ st: u }))); omrTexts(P, m.texts); pages.push(P);
+      P.sys = P.sys.map(s => s.map(u => ({ st: u }))); omrTexts(P, m.texts); pages.push(P);
+      const strips = m.ocr && !(m.texts && m.texts.length > 5) ? omrStrips(P) : [];
       // image redressée + contours des portées pour l'affichage
       const lines = P.det.staves.map(s => { const a = []; for (let i = 0; i <= 12; i++) { const x = s.x0 + (s.x1 - s.x0) * i / 12; a.push([x, s.y(x)]); } return { S: s.S, a }; });
-      post('page', { w: P.w, h: P.h, gray: P.g.slice().buffer, lines, groups: P.sys.map(s => s.map(u => u.st)) });
+      post('page', { w: P.w, h: P.h, gray: P.g.slice().buffer, lines, groups: P.sys.map(s => s.map(u => u.st)), strips });
     } else if (m.cmd === 'read') post('result', { systems: await omrRead(m.cfg) });
   } catch (err) { post('error', { msg: String(err && err.message || err) }); }
 };
