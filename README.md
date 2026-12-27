@@ -11,6 +11,7 @@ Lecteur de partitions pour le déchiffrage, pensé pour l'iPad (Safari, iOS 16 e
 - Pistes (muet, solo, timbre, volume), accords chiffrés joués, boucle de mesures
 - Transcription : joue au piano près de l'iPad (ou ouvre un fichier audio / MIDI), Sightline écrit la partition (reconnaissance faite sur l'appareil avec le modèle Basic Pitch de Spotify)
 - Bibliothèque enregistrée sur l'appareil
+- Un problème ? Aide (?) → « Signaler un bug » (la partition n'est pas envoyée)
 
 © Tristan Zanchi — Tous droits réservés.
 
