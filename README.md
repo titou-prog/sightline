@@ -18,6 +18,8 @@ Lecteur de partitions pour le déchiffrage, pensé pour l'iPad (Safari, iOS 16 e
 
 Composants tiers : OpenSheetMusicDisplay (BSD-3), JSZip (MIT), Tailwind CSS (MIT), TensorFlow.js (Apache-2.0), modèle Basic Pitch © 2022 Spotify AB (Apache-2.0), ONNX Runtime Web (MIT), PDF.js (Apache-2.0), Tesseract.js (Apache-2.0).
 
+Sons : Salamander Grand Piano V3, Alexander Holm (CC BY 3.0) ; voix, cordes et flûte : FluidR3 GM, Frank Wen, via midi-js-soundfonts (CC BY 3.0). Extraits raccourcis et compressés.
+
 Scan : les fichiers `scan-1.bin` à `scan-4.bin` (à garder à côté de `index.html`) contiennent le modèle de lecture. homr model weights by the homr contributors, https://github.com/liebharc/homr, licensed under CC BY-SA 4.0 — convertis en demi-précision et compressés, sans autre modification.
 
 ## Android et iPad
