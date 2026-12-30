@@ -75,7 +75,13 @@
       ".musicxml",
       ".mxl",
       ".xml",
-      ".mscz"
+      ".mscz",
+      "audio/midi",
+      "audio/x-midi",
+      "audio/mid",
+      ".mid",
+      ".midi",
+      ".kar"
      ]
     }
    ]

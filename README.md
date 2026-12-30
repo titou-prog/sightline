@@ -3,6 +3,7 @@
 Lecteur de partitions pour le déchiffrage, pensé pour l'iPad (Safari, iOS 16 et plus).
 
 - Ouvre les fichiers MusicXML (`.musicxml`, `.xml`, `.mxl`) et MuseScore (`.mscz`)
+- Ouvre les partitions MIDI (`.mid`, `.midi`, `.kar`) : choix des pistes, deux mains, triolets, changements de mesure, de tonalité et de tempo, paroles
 - Scan de partitions imprimées (photo, image, PDF) : la page devient une partition jouable, lecture faite sur l'appareil. Paroles et accords chiffrés repris des PDF contenant du texte, ou reconnus sur les photos
 - Lecture avec barre de lecture synchronisée, tempo de 25 % à 150 %
 - Transposition de −5 à +5 demi-tons (notes, accords et son)

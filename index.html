@@ -12,7 +12,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
 <title>Sightline — lecteur de partitions</title>
-<meta name="claude:search" content="Lecteur de partitions pour iPad qui ouvre des fichiers MusicXML ou MuseScore et les joue avec une barre de lecture synchronisée. On peut ralentir le tempo, transposer de cinq demi-tons, faire jouer les accords chiffrés et voir les notes sur un clavier de piano animé. Un mode projection affiche une seule portée en grand qui défile. Comparable à un lecteur de partition façon MuseScore.">
+<meta name="claude:search" content="Lecteur de partitions pour iPad qui ouvre des fichiers MusicXML, MuseScore ou MIDI et les joue avec une barre de lecture synchronisée. On peut ralentir le tempo, transposer de cinq demi-tons, faire jouer les accords chiffrés et voir les notes sur un clavier de piano animé. Un mode projection affiche une seule portée en grand qui défile. Comparable à un lecteur de partition façon MuseScore.">
 <!--
   Sightline — lecteur de partitions pour le déchiffrage
   © Tristan Zanchi — Tous droits réservés.
@@ -218,7 +218,7 @@ Signaler.regler({appli:'sightline',nom:'Sightline',lien:'https://titou-prog.gith
   <div id="welcome" class="max-w-xl mx-auto p-6 text-center">
     <div class="text-5xl mb-3">🎼</div>
     <h1 class="text-2xl font-extrabold mb-2">Sightline</h1>
-    <p class="text-slate-600 mb-5">Ouvre une partition MusicXML (.musicxml, .xml, .mxl) ou MuseScore (.mscz) ou scanne une page imprimée (photo, PDF) pour l'écouter, la ralentir, la transposer et suivre les notes au clavier. Tu peux aussi jouer au piano et laisser Sightline écrire la partition.</p>
+    <p class="text-slate-600 mb-5">Ouvre une partition MusicXML (.musicxml, .xml, .mxl), MuseScore (.mscz) ou MIDI (.mid), ou scanne une page imprimée (photo, PDF) pour l'écouter, la ralentir, la transposer et suivre les notes au clavier. Tu peux aussi jouer au piano et laisser Sightline écrire la partition.</p>
     <div class="flex flex-wrap gap-2 justify-center">
       <button class="btn bg-emerald-600 text-white text-base px-5 py-3" id="wScan">📷 Scanner une partition</button>
       <button class="btn bg-indigo-600 text-white text-base px-5 py-3" id="wImport">＋ Importer une partition</button>
@@ -380,7 +380,7 @@ Signaler.regler({appli:'sightline',nom:'Sightline',lien:'https://titou-prog.gith
       <h2 class="text-lg font-extrabold flex-1">Obtenir un fichier lisible</h2>
       <button class="btn btn-dark" data-close>Fermer</button>
     </div>
-    <p>Sightline ouvre des partitions « numériques » (<b>MusicXML</b>, <b>MuseScore</b>), scanne des partitions imprimées, et peut écrire ce que tu joues au piano.</p>
+    <p>Sightline ouvre des partitions « numériques » (<b>MusicXML</b>, <b>MuseScore</b>, <b>MIDI</b>), scanne des partitions imprimées, et peut écrire ce que tu joues au piano.</p>
     <div class="p-3 rounded-xl bg-slate-800">
       <div class="font-bold mb-1">1. Tu as le fichier MuseScore (le plus fiable)</div>
       <p>Ouvre directement le <b>.mscz</b> ici, ou dans MuseScore : Fichier → Exporter → MusicXML. Aucune erreur de reconnaissance.</p>
@@ -391,7 +391,12 @@ Signaler.regler({appli:'sightline',nom:'Sightline',lien:'https://titou-prog.gith
       <p class="text-slate-400 mt-2">Lus : notes, rythmes, silences, doigtés (1 à 5), altérations, clés, armures, mesures, reprises, liaisons. Les paroles et les accords chiffrés (C, Am, G7…) sont repris tels quels d'un PDF exporté de MuseScore, et reconnus à l'image sur une photo : choisis la langue des paroles avant de lancer, puis relis-les. Les partitions manuscrites ne sont pas prises en charge.</p>
     </div>
     <div class="p-3 rounded-xl bg-slate-800">
-      <div class="font-bold mb-1">3. Tu veux la partition de ce que tu joues</div>
+      <div class="font-bold mb-1">3. Tu as un fichier MIDI (.mid)</div>
+      <p>Bouton <b>＋ Importer</b>. Sightline écrit la partition avec ses pistes, ses changements de mesure, de tonalité et de tempo, et les paroles si le fichier en contient. S'il y a plus de deux pistes, tu choisis lesquelles lire. Le bouton <b>🎹 Ajuster</b> permet d'en changer, ou de simplifier le rythme.</p>
+      <p class="text-slate-400 mt-2">Un fichier MIDI décrit des sons, pas une partition : les doigtés, liaisons, reprises et nuances n'y sont pas, et les percussions ne sont pas écrites. Si tu as aussi le MusicXML ou le MuseScore du même morceau, préfère-le.</p>
+    </div>
+    <div class="p-3 rounded-xl bg-slate-800">
+      <div class="font-bold mb-1">4. Tu veux la partition de ce que tu joues</div>
       <p>Bouton <b>🎙 Transcrire</b> : choisis le tempo et la mesure, joue après le décompte, puis « Arrêter et transcrire ». Tu peux aussi analyser un fichier audio (.m4a de Dictaphone, .mp3, .wav) ou MIDI. Le bouton <b>🎹 Ajuster</b> permet ensuite de corriger le tempo, la grille rythmique, les portées…</p>
     </div>
     <div class="p-3 rounded-xl bg-slate-800">
@@ -532,6 +537,27 @@ Signaler.regler({appli:'sightline',nom:'Sightline',lien:'https://titou-prog.gith
 </div>
 
 <!-- ======= AJUSTER LA TRANSCRIPTION ======= -->
+<div class="sheet" id="sheetMidi">
+  <div class="bg-slate-900 w-full max-w-2xl rounded-t-2xl p-4 border border-slate-700 space-y-3">
+    <div class="flex items-center gap-2">
+      <h2 class="text-lg font-extrabold flex-1" id="midiTitre">Partition MIDI</h2>
+      <button class="btn btn-dark" data-close>Fermer</button>
+    </div>
+    <p id="midiInfo" class="text-sm text-slate-300"></p>
+    <div id="midiPistes" class="grid sm:grid-cols-2 gap-2"></div>
+    <div class="p-3 rounded-xl bg-slate-800">
+      <label class="block text-sm font-bold mb-1" for="midiGrille">Précision du rythme</label>
+      <select id="midiGrille" class="bg-slate-700 rounded-lg px-2 py-2 w-full">
+        <option value="auto">Automatique (conseillé)</option>
+        <option value="8">Simple : jusqu'à la croche</option>
+        <option value="16">Jusqu'à la double croche, sans triolets</option>
+        <option value="3">Triolets de croches</option>
+      </select>
+      <p class="text-xs text-slate-400 mt-2">Si l'écriture paraît trop compliquée, choisis une précision plus simple.</p>
+    </div>
+    <button class="btn bg-indigo-600 text-white text-base px-5 py-3 w-full" id="midiGo">Ouvrir la partition</button>
+  </div>
+</div>
 <div class="sheet" id="sheetAdjust">
   <div class="bg-slate-900 w-full max-w-2xl rounded-t-2xl p-4 border border-slate-700 space-y-3">
     <div class="flex items-center gap-2">
@@ -1009,7 +1035,7 @@ async function openScore(rec) {
     initTrackSettings();
     $('#welcome').style.display = 'none';
     $('#scoreTitle').textContent = rec.name;
-    $('#btnAdjust').classList.toggle('hidden', !rec.transcription);
+    $('#btnAdjust').classList.toggle('hidden', !rec.transcription && !rec.midi); $('#btnAdjust').title = rec.midi ? 'Pistes et rythme du fichier MIDI' : 'Ajuster la transcription';
     $('#btnCheck').classList.toggle('hidden', !rec.scan);
     lsSet('sightline.last', rec.id);
     syncUI();
@@ -1121,7 +1147,7 @@ function analyse() {
     const inst = S.instruments[t.instIdx] ? S.instruments[t.instIdx].name : 'Partie';
     let nm = inst;
     if (t.nStaves > 1) nm += t.staffInInst === 0 ? ' — main droite' : t.staffInInst === 1 ? ' — main gauche' : ` — portée ${t.staffInInst + 1}`;
-    if (voicesPerStaff[t.staffId] > 1) nm += ` — voix ${t.voice}`;
+    if (voicesPerStaff[t.staffId] > 1) nm += ` — voix ${tracks.filter(x => x.staffId === t.staffId).map(x => +x.voice).sort((a, b) => a - b).indexOf(+t.voice) + 1}`;
     t.name = nm; t.color = TRACK_COLORS[i % TRACK_COLORS.length]; t.avg = t.sum / t.count;
   });
   S.tracks = tracks;
@@ -1163,7 +1189,7 @@ function chordToMidi(cc) {
 
 function initTrackSettings() {
   const t = S.set.tracks || {};
-  S.tracks.forEach(tr => { if (!t[tr.key]) t[tr.key] = { on: true, solo: false, vol: 80, timbre: 'piano' }; });
+  S.tracks.forEach(tr => { if (!t[tr.key]) t[tr.key] = { on: true, solo: false, vol: 80, timbre: S.data && S.data.midi && S.data.midi.tim[tr.instIdx] || 'piano' }; });
   S.set.tracks = t;
   if (!Array.isArray(S.set.projVisible)) {
     let vis = S.instruments.filter(i => i.lyrics).map(i => i.idx);
@@ -1777,7 +1803,7 @@ Signaler.regler({ contexte: () => {
 $$('[data-bug]').forEach(b => b.onclick = () => Signaler.ouvrir());
 $('#btnRec').onclick = () => openRecorder();
 $('#wRec').onclick = () => openRecorder();
-$('#btnAdjust').onclick = () => openAdjust();
+$('#btnAdjust').onclick = () => S.data && S.data.midi ? midiRegler() : openAdjust();
 $('#wHelp').onclick = () => openSheet('#sheetHelp');
 
 /* dialogue maison (remplace prompt/confirm) */
@@ -1800,10 +1826,13 @@ function guessTitle(xml, fallback) {
   return t || fallback;
 }
 async function importFile(file) {
+  try {
+    if (MIDI.estMidi(new Uint8Array(await file.slice(0, 16).arrayBuffer()))) { closeSheets(); if (!await importMidi(file)) await transcribeFile(file); return; }
+  } catch (e) { console.error(e); toast('MIDI illisible : ' + (e.message || e), 4000); return; }
   if (/\.(pdf|jpe?g|png|heic|heif|webp)$/i.test(file.name) || /^image\/|\/pdf$/.test(file.type)) { openScan(); await scanAdd([file]); return; }
   loading(true);
   try {
-    if (/\.(mid|midi|m4a|mp3|wav|aac|caf|aif|aiff|ogg|flac)$/i.test(file.name) || /^audio\//.test(file.type)) { loading(false); closeSheets(); await transcribeFile(file); return; }
+    if (/\.(mid|midi|kar|m4a|mp3|wav|aac|caf|aif|aiff|ogg|flac)$/i.test(file.name) || /^audio\//.test(file.type)) { loading(false); closeSheets(); await transcribeFile(file); return; }
     const buf = await file.arrayBuffer();
     const xml = await fileToMusicXML(file.name, buf);
     const base = file.name.replace(/\.(musicxml|xml|mxl|mscz|mscx)$/i, '');
@@ -2112,6 +2141,202 @@ function parseMidi(buf) {
     secs: notes.map(n => { const t = tickToSec(n.s); return { p: n.p, t, d: tickToSec(n.e) - t, a: n.a }; })
   };
 }
+
+/* ---------------- partitions MIDI : une vraie partition, piste par piste ---------------- */
+const MIDI = (() => {
+  const Q = 24;                                   // unités par noire : 6 = double croche, 8 = croche de triolet
+  const FAM = ['Piano', 'Percussion à clavier', 'Orgue', 'Guitare', 'Basse', 'Cordes', 'Ensemble', 'Cuivres', 'Anches', 'Flûte', 'Synthé', 'Nappe', 'Effets', 'Instrument du monde', 'Percussion', 'Effets'];
+  const NOMS = { 40: 'Violon', 41: 'Alto', 42: 'Violoncelle', 43: 'Contrebasse', 46: 'Harpe', 52: 'Chœur', 53: 'Voix', 54: 'Voix', 56: 'Trompette', 57: 'Trombone', 58: 'Tuba', 60: 'Cor', 64: 'Saxophone', 65: 'Saxophone', 66: 'Saxophone', 67: 'Saxophone', 68: 'Hautbois', 70: 'Basson', 71: 'Clarinette', 73: 'Flûte', 74: 'Flûte à bec', 21: 'Accordéon', 11: 'Vibraphone', 12: 'Marimba', 13: 'Xylophone' };
+  const clavier = g => g < 8 || g >= 16 && g < 21 || g === 46;
+  const estMidi = b => b.length > 14 && (b[0] === 0x4D && b[1] === 0x54 && b[2] === 0x68 && b[3] === 0x64 || b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x52 && b[9] === 0x4D);
+  const texte = u => { let s; try { s = new TextDecoder('utf-8', { fatal: true }).decode(u); } catch (e) { s = new TextDecoder('windows-1252').decode(u); } return s.replace(/\u0000/g, '').replace(/\u00ad+/g, '-'); };
+
+  function lire(buf) {
+    let u = new Uint8Array(buf); if (u[0] === 0x52) { let i = 12; while (i < u.length - 4 && !(u[i] === 0x4D && u[i + 1] === 0x54 && u[i + 2] === 0x68 && u[i + 3] === 0x64)) i++; u = u.slice(i); }     // .rmi
+    const d = new DataView(u.buffer, u.byteOffset, u.byteLength); if (u.length < 14 || d.getUint32(0) !== 0x4D546864) throw new Error('ce n’est pas un fichier MIDI.');
+    const div = d.getUint16(12); if (div & 0x8000 || !div) throw new Error('format horaire (SMPTE) non pris en charge.');
+    let p = 8 + d.getUint32(4); const pistes = [], tempos = [], mesures = [], cles = []; let perc = 0, titre = '';
+    while (p + 8 <= u.length) {
+      const id = d.getUint32(p), fin = Math.min(u.length, p + 8 + d.getUint32(p + 4)); p += 8; if (id !== 0x4D54726B) { p = fin; continue; }
+      let tick = 0, st = 0, nom = ''; const can = {}, par = [], txt = [];
+      const vlq = () => { let v = 0, b, n = 0; do { b = u[p++]; v = v << 7 | b & 127; } while (b & 128 && ++n < 5 && p < fin); return v; };
+      while (p < fin) {
+        tick += vlq(); if (p >= fin) break; const b = u[p];
+        if (b === 0xFF) {
+          const ty = u[p + 1]; p += 2; const l = vlq(), z = u.subarray(p, Math.min(fin, p + l)); p += l;
+          if (ty === 0x51 && l === 3) { const us = z[0] << 16 | z[1] << 8 | z[2]; if (us) tempos.push({ tick, us }); } else if (ty === 0x58 && l >= 2 && z[0]) mesures.push({ tick, num: z[0], den: 1 << z[1] });
+          else if (ty === 0x59 && l >= 2) cles.push({ tick, f: z[0] << 24 >> 24, min: z[1] === 1 }); else if (ty === 3) nom = nom || texte(z).trim(); else if (ty === 5) par.push({ tick, t: texte(z) }); else if (ty === 1) txt.push({ tick, t: texte(z) }); else if (ty === 0x2F) break;
+          continue;
+        }
+        if (b === 0xF0 || b === 0xF7) { p++; p += vlq(); continue; }
+        if (b & 128) { st = b; p++; } if (st < 128) { p++; continue; }
+        const ty = st & 0xF0, ch = st & 15, x = u[p++], y = ty === 0xC0 || ty === 0xD0 ? 0 : u[p++];
+        const c = can[ch] = can[ch] || { ch, g: 0, notes: [], ouv: {} };
+        if (ty === 0xC0 && !c.notes.length) c.g = x;
+        else if (ty === 0x90 && y) { if (ch === 9) perc++; else (c.ouv[x] = c.ouv[x] || []).push({ p: x, s: tick, a: y }); }
+        else if (ty === 0x80 || ty === 0x90) { const o = c.ouv[x] && c.ouv[x].shift(); if (o) { o.e = Math.max(o.s + 1, tick); c.notes.push(o); } }
+      }
+      for (const k in can) { const c = can[k]; for (const z in c.ouv) c.ouv[z].forEach(o => { o.e = Math.max(o.s + 1, tick); c.notes.push(o); }); }
+      const l = Object.values(can).filter(c => c.notes.length); if (!l.length && nom && !titre) titre = nom;
+      const kar = par.length ? par : txt.filter(x => x.tick > 0 && !/^[@%]/.test(x.t)); if (l.length) l.forEach((c, i) => pistes.push({ nom, ch: c.ch, g: c.g, notes: c.notes.sort((a, b) => a.s - b.s || a.p - b.p), par: i ? [] : par.length ? par : [] })); else if (kar.length > 5) pistes.push({ paroles: kar });
+      p = fin;
+    }
+    const libres = pistes.filter(x => x.paroles).flatMap(x => x.paroles), pi = pistes.filter(x => x.notes);
+    if (!pi.length) throw new Error(perc ? 'ce fichier ne contient que des percussions.' : 'aucune note dans ce fichier.');
+    if (libres.length) {                          // karaoké : les paroles vont à la piste dont les attaques leur correspondent le mieux
+      let best = null, bs = 0; pi.forEach(x => { const on = new Set(x.notes.map(n => Math.round(n.s / (div / 8)))), s = libres.filter(l => on.has(Math.round(l.tick / (div / 8)))).length / libres.length - Math.abs(new Set(x.notes.map(n => n.s)).size - libres.length) / libres.length * .3; if (s > bs) { bs = s; best = x; } }); if (best && !best.par.length) best.par = libres;
+    }
+    // main droite et main gauche écrites sur deux pistes : une seule partie de piano
+    const parts = []; pi.forEach(x => { const v = parts[parts.length - 1], moy = q => q.notes.reduce((a, n) => a + n.p, 0) / q.notes.length, y = v && v.t.length === 1 && v.t[0];
+      const mains = y && /right|droite|\brh\b|\bmd\b|upper|treble|haut/i.test(y.nom) && /left|gauche|\blh\b|\bmg\b|lower|bass|bas/i.test(x.nom);
+      if (y && clavier(x.g) && clavier(y.g) && (mains || (y.nom && y.nom === x.nom || y.ch === x.ch && (!x.nom || !y.nom)) && moy(y) > moy(x) + 3)) v.t.push(x); else parts.push({ t: [x] }); });
+    parts.forEach((q, i) => { const x = q.t[0]; q.g = x.g; q.nom = (x.nom || '').replace(/\s*[-,(:]*\s*\b(right hand|main droite|RH|MD)\b\)?/i, '').trim() || NOMS[x.g] || FAM[x.g >> 3]; q.n = q.t.reduce((a, z) => a + z.notes.length, 0); q.par = q.t.flatMap(z => z.par); });
+    const vus = {}; parts.forEach(q => { vus[q.nom] = (vus[q.nom] || 0) + 1; }); const num = {}; parts.forEach(q => { if (vus[q.nom] > 1) { num[q.nom] = (num[q.nom] || 0) + 1; q.nom += ' ' + num[q.nom]; } });
+    const tri = (l, z) => { l.sort((a, b) => a.tick - b.tick); const o = []; l.forEach(x => { if (o.length && o[o.length - 1].tick === x.tick) o[o.length - 1] = x; else o.push(x); }); if (!o.length || o[0].tick > 0) o.unshift(z); return o; };
+    // les notes tombent-elles sur la pulsation du fichier ? sinon c'est un jeu libre, sans métronome
+    let ec = 0, nb = 0, juste = 0; pi.forEach(x => x.notes.forEach(n => { const z = n.s / div, pr = k => Math.abs(z * k - Math.round(z * k)) / k; if (Math.min(pr(8), pr(6)) < .012) juste++; const b = n.s / div * 2; ec += Math.min(Math.abs(b - Math.round(b)) / 2, Math.abs(n.s / div * 3 - Math.round(n.s / div * 3)) / 3 + .02); nb++; }));
+    return { div, parts, perc, titre, net: juste / nb > .8, cale: juste / nb > .8 || ec / nb < .058, tempos: tri(tempos, { tick: 0, us: 500000 }), mesures: tri(mesures, { tick: 0, num: 4, den: 4 }), cles: cles.length ? tri(cles, { tick: 0, f: 0, min: false }) : [] };
+  }
+  // pistes proposées d'office : toutes s'il y en a peu, sinon les plus utiles pour déchiffrer
+  function choix(m) {
+    if (m.parts.length <= 4) return m.parts.map((_, i) => i);
+    const s = m.parts.map((q, i) => ({ i, s: (q.par.length ? 100 : 0) + (/chant|voix|voice|vocal|lead|m[ée]lod|solo/i.test(q.nom) ? 60 : 0) + (clavier(q.g) ? 30 : 0) + (/bass/i.test(q.nom) || q.g >> 3 === 4 ? 12 : 0) + Math.min(10, q.n / 60) })); return s.sort((a, b) => b.s - a.s).slice(0, 3).map(x => x.i).sort((a, b) => a - b);
+  }
+  const timbre = g => g >> 3 === 2 ? 'organ' : g >= 40 && g < 46 || g >= 48 && g < 96 ? 'soft' : 'piano';
+
+  function ecrire(m, o) {
+    o = Object.assign({ pistes: choix(m), grille: 'auto', titre: '' }, o); const parts = o.pistes.map(i => m.parts[i]).filter(Boolean), pos = t => t / m.div * Q;
+    let fin = 0; parts.forEach(q => q.t.forEach(x => x.notes.forEach(n => { fin = Math.max(fin, pos(n.s) + 1); })));
+    let bout = 0; parts.forEach(q => q.t.forEach(x => x.notes.forEach(n => { bout = Math.max(bout, pos(n.e)); })));
+    // mesures
+    const mes = []; let t = 0, si = 0; while ((t < fin || t < bout - Q * .3) && mes.length < 1500) { while (si + 1 < m.mesures.length && pos(m.mesures[si + 1].tick) <= t + 1) si++; const g = m.mesures[si], L = Math.max(3, Math.round(g.num * 4 * Q / g.den)), nx = m.mesures[si + 1], lim = nx ? Math.round(pos(nx.tick)) : 1e9, len = lim > t + 2 && lim < t + L ? lim - t : L; mes.push({ t, len, num: g.num, den: g.den, plein: L, comp: g.den >= 8 && g.num % 3 === 0 && g.num > 3 || g.den === 8 && g.num === 3 }); t += len; }
+    const total = t, mesDe = x => { let a = 0, b = mes.length - 1; while (a < b) { const c = (a + b + 1) >> 1; if (mes[c].t <= x) a = c; else b = c - 1; } return a; };
+    // temps d'une mesure : noire, ou noire pointée en 6/8, 9/8…
+    const temps = []; mes.forEach((M, k) => { const u = M.comp ? 36 : Q; for (let x = 0; x < M.len; x += u) temps.push({ t: M.t + x, len: Math.min(u, M.len - x), m: k, comp: M.comp }); });
+    const tempsDe = x => { let a = 0, b = temps.length - 1; while (a < b) { const c = (a + b + 1) >> 1; if (temps[c].t <= x) a = c; else b = c - 1; } return a; };
+    // tonalité par passage
+    const pc = new Array(12).fill(0); parts.forEach(q => q.t.forEach(x => x.notes.forEach(n => { pc[n.p % 12] += Math.min(4 * Q, pos(n.e) - pos(n.s)); })));
+    const dedans = f => { const tot = pc.reduce((a, b) => a + b, 0) || 1; let s = 0; [0, 2, 4, 5, 7, 9, 11].forEach(k => { s += pc[((k + f * 7) % 12 + 12) % 12]; }); return s / tot; };
+    let cles = m.cles.filter(c => Math.abs(c.f) <= 7).map(c => ({ m: mesDe(Math.round(pos(c.tick))), f: c.f, min: c.min })); let est = detectKey(pc.map((v, i) => ({ p: i, len: v })).filter(x => x.len)); { const l = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6], mx = Math.max(...l.map(dedans)); if (dedans(est.fifths) < mx - .015) est = { fifths: l.filter(f => dedans(f) >= mx - .015).sort((a, b) => Math.abs(a - est.fifths) - Math.abs(b - est.fifths))[0], minor: false }; }
+    if (!cles.length || cles.every(c => !c.f) && dedans(est.fifths) > dedans(0) + .08) cles = [{ m: 0, f: est.fifths, min: est.minor, est: true }]; cles[0].m = 0;
+    const cleDe = k => { let c = cles[0]; for (const x of cles) if (x.m <= k) c = x; return c; };
+    const nomme = (p, f) => { const L = [['F', 0], ['C', 1], ['G', 2], ['D', 3], ['A', 4], ['E', 5], ['B', 6]]; for (let q = f - 3; q <= f + 8; q++) if ((q * 7 % 12 + 12) % 12 === p % 12) { const k = q + 1, i = (k % 7 + 7) % 7, al = Math.floor(k / 7); return { st: L[i][0], al, oc: Math.floor((p - al) / 12) - 1 }; } };
+
+    // 1. rythme : pour chaque temps, la subdivision la plus simple qui colle aux attaques
+    const pas = o.grille === '8' ? [12] : o.grille === '16' ? [6] : o.grille === '3' ? [8] : null;
+    parts.forEach(q => {
+      const on = temps.map(() => []); q.t.forEach(x => x.notes.forEach(n => { const s = pos(n.s), i = tempsDe(Math.max(0, s + 1.6)); on[i].push(s - temps[i].t); }));
+      q.gr = temps.map((T, i) => {
+        if (T.comp) return pas ? (pas[0] === 8 ? 6 : pas[0]) : on[i].every(x => Math.abs(x - 12 * Math.round(x / 12)) < 2.2) ? 12 : 6; if (pas) return T.len < 24 && pas[0] === 8 ? 6 : pas[0];
+        const l = on[i]; if (!l.length) return 24; const err = g => l.reduce((a, x) => a + Math.pow(x - g * Math.round(x / g), 2), 0) / l.length, cand = [[24, 0], [12, .5], [6, 1.6], [8, 1.7], [4, 6], [3, 4.5]]; let b = 6, bs = 1e9; for (const [g, c] of cand) { if (T.len < 24 && (g === 8 || g === 4)) continue; const s = err(g) + c; if (s < bs) { bs = s; b = g; } } return b;
+      });
+    });
+    const cal = (q, x) => { x = Math.max(0, x); const i = tempsDe(Math.min(total - 1, x + 1.6)), T = temps[i], g = q.gr[i]; return Math.min(T.t + T.len, T.t + Math.max(0, Math.round((x - T.t) / g)) * g); };
+    // durées exactes (fichier de notation) ou jouées (à arrondir jusqu'à la note suivante) ?
+    let ex = 0, nb = 0; parts.forEach(q => q.t.forEach(x => x.notes.forEach(n => { const L = pos(n.e) - pos(n.s), r = L < 1e9 && [1, .95, .9].some(k => { const y = L / k + .15; return [3, 4, 6, 8, 9, 12, 16, 18, 24, 32, 36, 42, 48, 60, 72, 84, 96, 120, 144].some(v => Math.abs(y - v) < Math.max(.5, v * .025)); }); nb++; if (r) ex++; }))); const net = m.net && ex / nb > .8;
+
+    const xmlP = [], stats = { notes: 0 };
+    parts.forEach((q, pi) => {
+      // 2. portées
+      let ns = []; q.t.forEach((x, k) => x.notes.forEach(n => { const s = cal(q, pos(n.s)); let e = cal(q, pos(n.s) + (pos(n.e) - pos(n.s)) * (net ? 1.03 : 1.05)); const i = tempsDe(Math.min(total - 1, s)); if (s >= total) return; if (e <= s) e = Math.min(total, s + Math.min(q.gr[i], temps[i].t + temps[i].len - s)); ns.push({ p: n.p, s, e, st: k + 1, vel: n.a }); }));
+      ns.sort((a, b) => a.s - b.s || b.e - a.e); const vu = new Map(); ns = ns.filter(n => { const k = n.s + ':' + n.p; if (vu.has(k)) return false; vu.set(k, 1); return true; }); const derP = {}; ns.forEach(n => { const v = derP[n.p]; if (v && v.e > n.s) v.e = n.s; derP[n.p] = n; });
+      let deux = q.t.length > 1; const med = ns.map(n => n.p).sort((a, b) => a - b)[ns.length >> 1];
+      if (!deux && (clavier(q.g)) && !q.par.length) { const b = ns.filter(n => n.p < 57).length, h = ns.filter(n => n.p > 62).length; deux = b >= Math.max(3, ns.length * .08) && h >= Math.max(3, ns.length * .08);
+        if (deux) { let cou = 60; mes.forEach(M => { const l = ns.filter(n => n.s >= M.t && n.s < M.t + M.len).map(n => n.p).sort((a, b) => a - b); if (!l.length) return; let bs = -1e9, bc = cou; for (let c = 52; c <= 68; c++) { const s = Math.min(9, ...l.map(x => Math.abs(x + .5 - c - .01))) * 1.2 - Math.abs(c - 60) * .35 - Math.abs(c - cou) * .25; if (s > bs) { bs = s; bc = c; } } cou = bc; ns.forEach(n => { if (n.s >= M.t && n.s < M.t + M.len) n.st = n.p >= cou ? 1 : 2; }); }); } }
+      const portees = deux ? 2 : 1, cleF = [];
+      for (let st = 1; st <= portees; st++) { const l = ns.filter(n => n.st === st).map(n => n.p).sort((a, b) => a - b), md = l.length ? l[l.length >> 1] : st === 1 ? 72 : 48; cleF[st] = deux && st === 2 ? md < 62 : md < 57; }
+      stats.notes += ns.length;
+      // 3. voix : deux au plus par portée
+      const lignes = [];
+      for (let st = 1; st <= portees; st++) {
+        const acc = []; ns.filter(n => n.st === st).forEach(n => { let a = acc.find(x => x.s === n.s && Math.abs(x.e - n.e) <= (net ? 0 : Math.max(3, (n.e - n.s) * .34))); for (let i = acc.length - 1; !a && i >= 0 && acc[i].s === n.s; i--) if (acc[i].e === n.e) a = acc[i]; if (a) { a.n.push(n.p); a.e = Math.max(a.e, n.e); } else acc.push({ s: n.s, e: n.e, n: [n.p] }); });
+        acc.sort((a, b) => a.s - b.s || Math.max(...b.n) - Math.max(...a.n)); const V = [[], []], libre = [0, 0];
+        for (let i = 0; i < acc.length; i++) {
+          const a = acc[i], suiv = acc.slice(i + 1).find(x => x.s > a.s); if (!net && suiv) { const g = suiv.s - a.e; if (g < 0 && -g <= Math.max(6, (a.e - a.s) * .3)) a.e = suiv.s; else if (g > 0 && (a.e - a.s) >= .5 * (suiv.s - a.s) && g <= 24) a.e = suiv.s; }
+          const jum = acc[i - 1] && acc[i - 1].s === a.s; let v = libre[0] <= a.s ? 0 : libre[1] <= a.s ? 1 : -1;
+          if (v === 1 && !jum) { const h = V[0][V[0].length - 1]; if (h && h.s === a.s) v = 1; }
+          if (v < 0) { const j = [0, 1].filter(k => V[k][V[k].length - 1].s < a.s).sort((x, y) => libre[x] - libre[y])[0]; if (j === undefined) { const b = V[1][V[1].length - 1]; b.n.push(...a.n); continue; } V[j][V[j].length - 1].e = a.s; v = j; }
+          V[v].push(a); libre[v] = a.e;
+        }
+        V.forEach((l, k) => { if (!k || l.length) lignes.push({ st, v: (st - 1) * 4 + k + 1, l, sec: !!k }); });
+      }
+      // 4. paroles sur la voix principale
+      const par = {}; if (q.par.length) {
+        const brut = q.par.map(x => ({ s: cal(q, pos(x.tick)), t: x.t })).filter(x => x.t.trim() || /[\r\n\/\\]/.test(x.t)), esp = brut.filter(x => /^\s|\s$/.test(x.t)).length > brut.length * .2, mots = []; let colle = false;
+        brut.forEach(x => { const t = x.t.replace(/[\r\n\/\\]/g, ' '), deb = esp ? /^\s/.test(t) || !colle : !colle, w = t.trim(); if (!w) { colle = false; return; } const tir = /-$/.test(w); mots.push({ s: x.s, w: w.replace(/^-+|-+$/g, '').replace(/(\S)-(?=\S)/g, '$1'), deb }); colle = esp ? !/\s$/.test(t) && !/[,.;:!?]$/.test(w) : tir; if (esp && tir) colle = true; });
+        mots.forEach((x, i) => { const nx = mots[i + 1], suite = nx && !nx.deb; x.syl = x.deb ? suite ? 'begin' : 'single' : suite ? 'middle' : 'end'; }); const att = lignes[0].l.map(a => a.s); mots.forEach(x => { let b = null; for (const s of att) if (Math.abs(s - x.s) <= 6 && (b === null || Math.abs(s - x.s) < Math.abs(b - x.s))) b = s; if (b !== null) (par[b] = par[b] || []).push(x); });
+      }
+      // 5. écriture
+      const VAL = [[96, 'whole', 0], [72, 'half', 1], [48, 'half', 0], [36, 'quarter', 1], [24, 'quarter', 0], [18, 'eighth', 1], [12, 'eighth', 0], [9, '16th', 1], [6, '16th', 0], [3, '32nd', 0]], TRI = [[16, 'quarter'], [8, 'eighth'], [4, '16th']], corps = mes.map(() => ({}));
+      lignes.forEach(({ st, v, l, sec }) => {
+        const it = []; let x = 0; l.forEach(a => { if (a.s > x) it.push({ s: x, e: a.s }); it.push(a); x = a.e; }); if (x < total) it.push({ s: x, e: total });
+        const par2 = mes.map(() => []);
+        it.forEach(a => { let s = a.s; while (s < a.e) { const k = mesDe(s), M = mes[k], e = Math.min(a.e, M.t + M.len); if (!a.n && s === M.t && e === M.t + M.len) { par2[k].push({ s, len: M.len, sil: 1, plein: 1 }); s = e; continue; }
+          let y = s; while (y < e) { const i = tempsDe(y), T = temps[i], r = y - T.t, u = T.comp ? 36 : 24; let len = e - y;
+            const dT = T.t + T.len, dans = Math.min(e, dT) - y, tri = !T.comp && (r % 3 || dans % 3 && y + dans <= dT) ; let w = null, ty = null, pt = 0;
+            if (tri) { const z = TRI.find(z => z[0] <= dans); if (z) { w = z[0]; ty = z[1]; } else { w = dans; ty = '32nd'; } par2[k].push({ s: y, len: w, ty, tri: 1, T: i, a, sil: !a.n }); y += w; continue; }
+            // longue valeur seulement si elle finit sur du binaire et part du temps
+            const finB = tempsDe(Math.max(y, e - 1)), TF = temps[finB]; if (e < TF.t + TF.len && (e - TF.t) % 3) len = TF.t - y || len; const mi = M.plein === 96 && M.t + 48;
+            if (r) { const mx = dT - y; if (len > mx && !(!T.comp && r === 12 && len >= 24 && a.n && (y - M.t) % 48 === 12 && !(mi && y < mi && y + 24 > mi))) len = mx; else if (len > mx) len = Math.min(len, 24); }
+            else if (!a.n) { if (len > u && !(mi && (y === M.t || y === mi) && len >= 48)) len = Math.min(len, T.len); else if (len > u) len = 48; }
+            const z = VAL.find(z => z[0] <= len && !(!a.n && z[2] && !T.comp && z[0] > 18)) || VAL[VAL.length - 1]; w = Math.min(z[0], len); ty = z[1]; pt = z[2]; if (!w) { w = e - y; ty = '32nd'; }
+            par2[k].push({ s: y, len: w, ty, pt, a, sil: !a.n }); y += w; } s = e; } });
+        par2.forEach((L, k) => {
+          if (sec && L.every(z => z.sil)) return; const f = cleDe(k).f, M = mes[k]; let out = '';
+          // barres de croches, temps par temps (ou par demi-mesure quand il n'y a que des croches en 4/4)
+          const niv = z => ({ eighth: 1, '16th': 2, '32nd': 3 })[z.ty] || 0, grp = z => { const T = tempsDe(z.s), h = Math.floor((z.s - M.t) / 48); return !M.comp && M.plein === 96 && M.len === 96 && L.filter(y => Math.floor((y.s - M.t) / 48) === h).every(y => y.ty === 'eighth' && !y.tri && !y.pt && !y.sil) ? 'h' + h : 't' + T; };
+          L.forEach((z, i) => { z.bm = ''; if (z.sil || !niv(z)) return; const v = L[i - 1], x = L[i + 1], a = v && !v.sil && niv(v) && grp(v) === grp(z), b = x && !x.sil && niv(x) && grp(x) === grp(z); for (let q = 1; q <= niv(z); q++) { const g = a && niv(v) >= q, d = b && niv(x) >= q; if (!a && !b) break; z.bm += `<beam number="${q}">${g && d ? 'continue' : g ? 'end' : d ? 'begin' : a ? 'backward hook' : 'forward hook'}</beam>`; } });
+          L.forEach((z, i) => {
+            const g = z.tri ? L.filter(y => y.tri && y.T === z.T) : null, d0 = g && g[0] === z && g.length > 1, d1 = g && g[g.length - 1] === z && g.length > 1, base = `<duration>${z.len}</duration>`, fin2 = `<voice>${v}</voice>${z.ty ? `<type>${z.ty}</type>` : ''}${z.pt ? '<dot/>' : ''}${z.tri ? '<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>' : ''}${deux ? `<staff>${st}</staff>` : ''}`, tup = (d0 ? '<tuplet type="start" bracket="yes"/>' : '') + (d1 ? '<tuplet type="stop"/>' : '');
+            if (z.sil) { out += sec ? (`<forward><duration>${z.len}</duration><voice>${v}</voice>${deux ? `<staff>${st}</staff>` : ''}</forward>`) : z.plein ? `<note><rest measure="yes"/>${base}<voice>${v}</voice>${deux ? `<staff>${st}</staff>` : ''}</note>` : `<note><rest/>${base}${fin2}${tup ? `<notations>${tup}</notations>` : ''}</note>`; return; }
+            const de = z.s > z.a.s, vers = z.s + z.len < z.a.e, ly = !de && !sec && st === 1 && par[z.a.s];
+            Array.from(new Set(z.a.n)).sort((a, b) => a - b).forEach((p, j) => { const n = nomme(p, f); out += `<note>${j ? '<chord/>' : ''}<pitch><step>${n.st}</step>${n.al ? `<alter>${n.al}</alter>` : ''}<octave>${n.oc}</octave></pitch>${base}${de ? '<tie type="stop"/>' : ''}${vers ? '<tie type="start"/>' : ''}${fin2}${j ? '' : z.bm}${de || vers || !j && tup ? `<notations>${de ? '<tied type="stop"/>' : ''}${vers ? '<tied type="start"/>' : ''}${j ? '' : tup}</notations>` : ''}${ly && !j ? `<lyric number="1"><syllabic>${ly.length > 1 ? 'single' : ly[0].syl}</syllabic><text>${esc(ly.map(w => w.w).join(' '))}</text></lyric>` : ''}</note>`; });
+          }); corps[k][v] = out;
+        });
+      });
+      // 6. tempo : une indication par mesure qui change
+      const bpmDe = M => { const a = M.t / Q * m.div, b = (M.t + M.len) / Q * m.div; let us = 0; m.tempos.forEach((T, i) => { const x = Math.max(a, T.tick), y = Math.min(b, i + 1 < m.tempos.length ? m.tempos[i + 1].tick : 1e12); if (y > x) us += (y - x) * T.us; }); return 60e6 / (us / (b - a)); };
+      let av = 0, aff = 0, sg = '', kf = null, h = ''; mes.forEach((M, k) => {
+        let a = ''; const c = cleDe(k), g = M.num + '/' + M.den; if (!k) a += `<divisions>${Q}</divisions>`; if (kf !== c.f) { a += `<key><fifths>${c.f}</fifths><mode>${c.min ? 'minor' : 'major'}</mode></key>`; kf = c.f; } if (g !== sg) { a += `<time><beats>${M.num}</beats><beat-type>${M.den}</beat-type></time>`; sg = g; }
+        if (!k) { if (deux) a += '<staves>2</staves>'; for (let st = 1; st <= portees; st++) a += `<clef${deux ? ` number="${st}"` : ''}>${cleF[st] ? '<sign>F</sign><line>4</line>' : '<sign>G</sign><line>2</line>'}</clef>`; }
+        let b = a ? `<attributes>${a}</attributes>` : ''; if (!pi) { const x = bpmDe(M); if (!av || Math.abs(x / av - 1) > .015) { const pul = M.comp ? x / 1.5 : x, voir = !aff || Math.abs(x / aff - 1) > .12, son = Math.round(x * 100) / 100; av = x; if (voir) aff = x; b += `<direction placement="above">${voir ? `<direction-type><metronome><beat-unit>quarter</beat-unit>${M.comp ? '<beat-unit-dot/>' : ''}<per-minute>${Math.round(pul)}</per-minute></metronome></direction-type>` : '<direction-type><words> </words></direction-type>'}${deux ? '<staff>1</staff>' : ''}<sound tempo="${son}"/></direction>`; } M.bpm = av; }
+        const vs = Object.keys(corps[k]).map(Number).sort((x, y) => x - y); vs.forEach((v, i) => { if (i) b += `<backup><duration>${M.len}</duration></backup>`; b += corps[k][v]; });
+        h += `<measure number="${k + 1}"${M.len < M.plein ? ' implicit="yes"' : ''}>${b}${k === mes.length - 1 ? '<barline location="right"><bar-style>light-heavy</bar-style></barline>' : ''}</measure>`;
+      }); xmlP.push(h);
+    });
+    stats.mesures = mes.length; stats.cle = cles[0]; stats.bpm = mes.map(M => M.bpm);
+    return { stats, timbres: parts.map(q => timbre(q.g)), xml: `<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1"><work><work-title>${esc(o.titre || 'Partition MIDI')}</work-title></work><part-list>${parts.map((q, i) => `<score-part id="P${i + 1}"><part-name>${esc(q.nom)}</part-name></score-part>`).join('')}</part-list>${xmlP.map((h, i) => `<part id="P${i + 1}">${h}</part>`).join('')}</score-partwise>` };
+  }
+  return { estMidi, lire, ecrire, choix };
+})();
+
+const midi64 = u => { let t = ''; for (let i = 0; i < u.length; i += 8192) t += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(t); };
+const midiDe64 = t => { const b = atob(t), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; };
+let MI = null;                                    // partition MIDI en cours de réglage : { m, b64, nom, file, rec }
+async function importMidi(file) {
+  const buf = await file.arrayBuffer(), m = MIDI.lire(buf);
+  if (!m.cale && m.parts.length === 1) return false;          // jeu libre sans métronome : la transcription sait retrouver le tempo
+  MI = { m, b64: midi64(new Uint8Array(buf)), nom: file.name.replace(/\.(midi?|kar|rmi)$/i, '').replace(/_+/g, ' ').trim() || 'Partition MIDI', file: file.name, rec: null };
+  if (m.parts.length > 2) midiFeuille({ pistes: MIDI.choix(m), grille: 'auto' }); else await midiOuvrir({ pistes: m.parts.map((_, i) => i), grille: 'auto' });
+  return true;
+}
+function midiFeuille(o) {
+  const m = MI.m; $('#midiTitre').textContent = MI.rec ? 'Régler la partition MIDI' : 'Quelles pistes veux-tu lire ?';
+  $('#midiInfo').textContent = m.parts.length > 1 ? `${m.parts.length} pistes dans ce fichier.${m.parts.length > 4 ? ' Trois ou quatre suffisent : au-delà, la partition devient difficile à lire.' : ''}${m.perc ? ' Les percussions ne sont pas écrites.' : ''}` : m.perc ? 'Les percussions de ce fichier ne sont pas écrites.' : '';
+  $('#midiPistes').innerHTML = m.parts.map((q, i) => `<label class="flex items-center gap-3 rounded-xl bg-slate-800 px-3 py-2"><input type="checkbox" class="w-5 h-5 accent-indigo-500" data-mp="${i}" ${o.pistes.includes(i) ? 'checked' : ''}><span class="flex-1 min-w-0"><span class="block font-bold truncate">${esc(q.nom)}</span><span class="block text-xs text-slate-400">${q.n} notes${q.t.length > 1 ? ', deux mains' : ''}${q.par.length ? ', paroles' : ''}</span></span></label>`).join('');
+  $('#midiGrille').value = o.grille; $('#midiGo').textContent = MI.rec ? 'Appliquer' : 'Ouvrir la partition'; openSheet('#sheetMidi');
+}
+async function midiOuvrir(o) {
+  loading(true);
+  try {
+    await new Promise(r => setTimeout(r, 30)); const x = MIDI.ecrire(MI.m, { ...o, titre: MI.rec ? MI.rec.name : MI.nom }), midi = { b64: MI.b64, pistes: o.pistes, grille: o.grille, tim: x.timbres }; let rec = MI.rec;
+    if (rec) { const chg = String(rec.midi.pistes) !== String(o.pistes); rec.xml = x.xml; rec.midi = midi; if (chg) { rec.settings = Object.assign({}, rec.settings, { tracks: {}, projVisible: undefined, loopA: null, loopB: null }); } }
+    else rec = { id: uid(), name: MI.nom, file: MI.file, xml: x.xml, added: Date.now(), settings: {}, midi };
+    await DB.put(rec); closeSheets(); await openScore(rec); toast(MI.rec ? 'Partition mise à jour' : MI.m.perc ? 'Partition ajoutée, sans les percussions' : 'Partition ajoutée à la bibliothèque');
+  } catch (e) { console.error(e); toast('MIDI illisible : ' + (e.message || e), 4000); } finally { loading(false); }
+}
+$('#midiGo').onclick = () => { const p = $$('[data-mp]').filter(c => c.checked).map(c => +c.dataset.mp); if (!p.length) return toast('Coche au moins une piste.'); midiOuvrir({ pistes: p, grille: $('#midiGrille').value }); };
+function midiRegler() { const r = S.data; try { MI = { m: MIDI.lire(midiDe64(r.midi.b64)), b64: r.midi.b64, nom: r.name, file: r.file, rec: r }; midiFeuille(r.midi); } catch (e) { toast('MIDI illisible : ' + e.message, 4000); } }
 
 /* ---------------- analyse rythmique ---------------- */
 function pulseQuarters(num, den) { if (den === 8) return num % 3 === 0 ? 1.5 : 0.5; return 4 / den; }
