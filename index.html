@@ -346,7 +346,7 @@ Signaler.regler({appli:'sightline',nom:'Sightline',lien:'https://titou-prog.gith
       <div class="flex items-center gap-3"><span class="text-sm font-semibold flex-1">Volume général</span><input type="range" id="masterVol" min="0" max="100" class="w-44"><span id="masterVolL" class="w-12 text-right text-sm"></span></div>
     </div>
     <div class="p-3 rounded-xl bg-slate-800">
-      <div class="flex items-center gap-3"><span class="text-sm font-semibold flex-1">Retarder l'affichage (son en AirPlay)</span><input type="range" id="visDelay" min="0" max="2500" step="50" class="w-44"><span id="visDelayL" class="w-16 text-right text-sm"></span></div>
+      <div class="flex items-center gap-3"><span class="text-sm font-semibold flex-1">Retarder l'affichage (son en AirPlay ou Bluetooth ; 0 sinon)</span><input type="range" id="visDelay" min="-300" max="2500" step="50" class="w-44"><span id="visDelayL" class="w-16 text-right text-sm"></span></div>
       <p class="text-xs text-slate-400 mt-2">Si le son arrive en retard sur le vidéoprojecteur, augmente ce réglage jusqu'à ce que la barre de lecture et le son tombent ensemble. Sinon, laisse le son sur l'appareil (ou coupe-le) et projette seulement l'image.</p>
     </div>
     <p class="text-xs text-slate-500">Les réglages (tempo, transposition, pistes, boucle…) sont mémorisés pour chaque partition.</p>
@@ -665,6 +665,7 @@ const DEFAULTS = {
 };
 // réglages globaux (communs à toutes les partitions)
 const GLOBAL_KEYS = ['keyboard','names','mute','zoomPage','zoomProj','masterVol','visDelay','countIn','metro'];
+try { const g = JSON.parse(localStorage.getItem('sightline.global')); if (g && !localStorage.getItem('sightline.sync')) { g.visDelay = 0; localStorage.setItem('sightline.global', JSON.stringify(g)); } localStorage.setItem('sightline.sync', '1'); } catch (e) {}
 
 const S = {
   osmd: null, scoreId: null, scoreName: '', data: null,
@@ -1198,7 +1199,7 @@ function accordTexte(t) {                         // « Am7 », « C/E », « R�
 }
 // tous les accords de la partition, à leur place exacte : par mesure, [{ pos (en rondes), midis }]
 function lireAccords(xml) {
-  const par = {}, textes = {}; let doc; try { doc = new DOMParser().parseFromString(xml, 'text/xml'); } catch (e) { return par; } const val = (e, q) => { const x = e.querySelector(q); return x ? x.textContent.trim() : ''; }; let nT = 0, nM = 0;
+  const par = {}, textes = {}; let doc; try { doc = new DOMParser().parseFromString(xml, 'text/xml'); } catch (e) { return par; } const val = (e, q) => { const x = e.querySelector(q); return x ? x.textContent.trim() : ''; }; let nT = 0, nM = 0, compose = false;
   [...doc.querySelectorAll('score-partwise > part')].forEach(part => { let div = 1, tp = 0; [...part.children].filter(e => e.tagName === 'measure').forEach((mes, k) => { let t = 0; const seen = p => (par[k] || []).some(c => Math.abs(c.pos - p) < 1e-4);
     for (const e of mes.children) {
       const du = +val(e, 'duration') || 0;
@@ -1208,10 +1209,10 @@ function lireAccords(xml) {
         const root = DEMI[rs] + (+val(e, 'root-alter') || 0) + tp, bs = val(e, 'bass > bass-step'); let iv = (CHORD_IV[KIND_IV[kn] || kn] || kn === 'other' && qualite(kd.getAttribute('text') || '') || CHORD_IV.major).slice();
         e.querySelectorAll('degree').forEach(g => { const v = +val(g, 'degree-value'), a = +val(g, 'degree-alter') || 0, ty = val(g, 'degree-type'), d = [0, 0, 2, 4, 5, 7, 9, 10, 12, 14, 16, 17, 19, 21][v]; if (d === undefined) return; if (ty === 'subtract') iv = iv.filter(x => x % 12 !== d % 12 && !(v === 3 && x === 3)); else { if (ty === 'alter') iv = iv.filter(x => x % 12 !== d % 12); iv.push(d + a); } });
         (par[k] = par[k] || []).push({ pos, midis: iv.length ? voicing(root, iv, bs ? DEMI[bs] + (+val(e, 'bass-alter') || 0) + tp : root) : null });
-      } else if (e.tagName === 'direction') e.querySelectorAll('words').forEach(w => { const tx = w.textContent.trim(); if (!tx) return; nM++; const a = tx.length < 12 && accordTexte(tx); if (a) { nT++; (textes[k] = textes[k] || []).push({ pos: Math.max(0, t + (+val(e, ':scope > offset') || 0)) / (div * 4), midis: voicing(a.root + tp, a.iv, a.bass + tp) }); } });
+      } else if (e.tagName === 'direction') e.querySelectorAll('words').forEach(w => { const tx = w.textContent.trim(); if (!tx) return; nM++; const a = tx.length < 12 && accordTexte(tx); if (a) { nT++; if (tx.length > 1) compose = true; (textes[k] = textes[k] || []).push({ pos: Math.max(0, t + (+val(e, ':scope > offset') || 0)) / (div * 4), midis: voicing(a.root + tp, a.iv, a.bass + tp) }); } });
     } }); });
   // accords tapés comme simple texte : seulement s'il y en a assez pour écarter les lettres de repère
-  if (!Object.keys(par).length && nT >= 4 && nT >= nM * .5) Object.assign(par, textes);
+  if (!Object.keys(par).length && (nT >= 4 || nT >= 2 && compose) && nT >= nM * .5) Object.assign(par, textes);
   for (const k in par) par[k].sort((a, b) => a.pos - b.pos); return par;
 }
 function chordToMidi(cc) {
@@ -1236,9 +1237,10 @@ function timbreAuto(tr) {
   if (mi && mi !== 'soft') return mi; if (/viol|alto|viola|cello|cordes|strings|contrebasse/i.test(nm)) return 'cordes'; if (/fl[uû]te|hautbois|oboe|clarinet|basson|sax|tromp|cor\b|horn|tromb/i.test(nm)) return 'vent'; return mi ? 'cordes' : 'piano';
 }
 function initTrackSettings() {
-  const t = S.set.tracks || {}, neuf = S.set.sonV !== 2;
+  const t = S.set.tracks || {}, neuf = S.set.sonV === undefined || S.set.sonV < 2;
+  if (S.set.sonV !== 3) { if (S.set.chordMode === 'off') S.set.chordMode = 'hold'; S.set.sonV = 3; }          // accords joués et tenus par défaut
   if (neuf) {                                       // partitions enregistrées avant les vrais instruments
-    S.tracks.forEach(tr => { const x = t[tr.key]; if (x && (x.timbre === 'piano' || x.timbre === 'soft')) x.timbre = timbreAuto(tr); }); if (S.chordEvents.length && S.set.chordMode === 'off') S.set.chordMode = 'hold'; if (S.set.chordVol === 45) S.set.chordVol = 60; S.set.sonV = 2;
+    S.tracks.forEach(tr => { const x = t[tr.key]; if (x && (x.timbre === 'piano' || x.timbre === 'soft')) x.timbre = timbreAuto(tr); }); if (S.set.chordVol === 45) S.set.chordVol = 60;
   }
   S.tracks.forEach(tr => { if (!t[tr.key]) t[tr.key] = { on: true, solo: false, vol: 80, timbre: timbreAuto(tr) }; });
   S.set.tracks = t;
@@ -1368,7 +1370,7 @@ const A = { ctx: null, master: null, comp: null, unlocked: false, voices: [], ba
 const VOICES_MAX = 36, SND_SR = 32000;
 function ensureAudio(kind) {
   // lecture : tampon large (sans coupure) ; enregistrement : tampon court (clic et micro bien calés)
-  kind = kind || 'playback'; if (A.ctx && A.kind !== kind) { try { A.ctx.close(); } catch (e) {} A.ctx = null; A.voices = []; A.unlocked = false; }
+  kind = kind || 'balanced'; if (A.ctx && A.kind !== kind) { try { A.ctx.close(); } catch (e) {} A.ctx = null; A.voices = []; A.unlocked = false; }
   A.kind = kind;
   if (!A.ctx) {
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -1455,7 +1457,7 @@ let warmT = null;
 function sndWarm() { clearTimeout(warmT); const l = sonsUtiles(), next = () => { const c = l.shift(); if (c) echDecoder(c).then(() => { warmT = setTimeout(next, S.playing ? 40 : 0); }); }; warmT = setTimeout(next, 120); }
 function voiceEnd(v, t, fade) { if (v.end <= t) return; try { v.g.gain.cancelScheduledValues(t); v.g.gain.setTargetAtTime(0, t, fade); v.src.stop(t + fade * 7); } catch (e) {} v.end = t; v.off = t + fade * 7; }
 function playTone(midi, t, dur, vol, timbre) {
-  timbre = TIMBRE(timbre);
+  timbre = TIMBRE(timbre); if (TENU[timbre] && timbre !== 'organ') t -= 0.02;          // l'attaque douce d'une voix s'entend un peu après son début
   const ctx = A.ctx, now = ctx.currentTime; t = Math.max(t, now + 0.004); dur = Math.max(0.05, dur);
   const s = sndGet(midi, timbre), V = A.voices = A.voices.filter(v => v.off > now), tenu = TENU[timbre], peak = 0.52 * vol * s.k * (tenu ? tenu[2] : 1);
   // même touche : à l'unisson on garde la plus forte, en répétition on étouffe la précédente
@@ -1613,7 +1615,8 @@ function scheduler() {
 
 function uiLoop() {
   if (!E) return;
-  const now = A.ctx.currentTime - S.set.visDelay / 1000 - (A.ctx.outputLatency || A.ctx.baseLatency || 0);
+  // image et son ensemble : petite avance pour le temps de dessin, aucune attente ajoutée (le réglage sert au Bluetooth et à AirPlay)
+  const now = A.ctx.currentTime + 0.02 - S.set.visDelay / 1000 - Math.min(0.04, A.ctx.outputLatency || A.ctx.baseLatency || 0);
   let last = -1;
   while (E.stepQ.length && E.stepQ[0].at <= now) last = E.stepQ.shift().idx;
   if (last >= 0) moveCursor(last);
